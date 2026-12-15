@@ -9,6 +9,14 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        obsidian: '#090A0D',
+        charcoal: '#14161B',
+        elevated: '#1D2028',
+        borderDark: '#262B36',
+        voltTeal: '#00D6C9',
+        voltBlue: '#2563EB',
+        acidLime: '#B6FF55',
+        readerPaper: '#F4F2EA',
         brand: {
           50: '#F0FDFA',
           100: '#CCFBF1',
@@ -36,6 +44,10 @@ const config: Config = {
           secondary: '#475569',
           muted: '#94A3B8',
         },
+      },
+      fontFamily: {
+        sans: ['Inter', 'sans-serif'],
+        heading: ['Poppins', 'Inter', 'sans-serif'],
       },
       boxShadow: {
         'tactile-teal': '0 4px 0 0 #0F766E',
