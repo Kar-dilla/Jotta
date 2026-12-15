@@ -8,173 +8,868 @@ import {
   ChevronRight,
   Lock,
   CheckCircle2,
+  Camera,
+  Trophy,
+  MessageSquare,
+  Shield,
+  Zap,
+  Home,
+  Ticket,
+  Send,
+  ChevronDown,
+  X,
+  AlertTriangle,
+  Users,
 } from 'lucide-react';
 
+type TabView = 'home' | 'yard' | 'blitz' | 'courses' | 'pass';
+
+interface School {
+  id: string;
+  short: string;
+  name: string;
+  points: number;
+  badgeColor: string;
+}
+
+interface ChatMessage {
+  id: string;
+  nickname: string;
+  school: string;
+  level: string;
+  isFounding: boolean;
+  text: string;
+  time: string;
+  scope: 'all' | string;
+}
+
+const SCHOOLS: School[] = [
+  { id: 'unilag', short: 'UNILAG', name: 'University of Lagos', points: 14820, badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  { id: 'unn', short: 'UNN', name: 'University of Nigeria, Nsukka', points: 14390, badgeColor: 'bg-amber-100 text-amber-900 border-amber-200' },
+  { id: 'oau', short: 'OAU', name: 'Obafemi Awolowo University', points: 12140, badgeColor: 'bg-blue-100 text-blue-800 border-blue-200' },
+  { id: 'ui', short: 'UI', name: 'University of Ibadan', points: 10950, badgeColor: 'bg-rose-100 text-rose-800 border-rose-200' },
+  { id: 'lasu', short: 'LASU', name: 'Lagos State University', points: 9640, badgeColor: 'bg-purple-100 text-purple-800 border-purple-200' },
+  { id: 'uniben', short: 'UNIBEN', name: 'University of Benin', points: 8910, badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
+];
+
+const BLITZ_CARDS = [
+  {
+    id: 1,
+    tag: 'PUH 101 • Epidemiology',
+    statement: 'In Nigeria, drinking chilled water immediately after eating oily food causes Malaria.',
+    isFact: false,
+    rightMsg: 'Sharp! Malaria na mosquito dey carry am, no be cold water 😂',
+    wrongMsg: 'Omo, lecturer go catch you for this one! Malaria comes from Anopheles mosquitoes.',
+  },
+  {
+    id: 2,
+    tag: 'GST 101 • Use of English',
+    statement: '"Neither the lecturer nor the students WAS present in the hall" is grammatically correct.',
+    isFact: false,
+    rightMsg: 'First Class brain! With neither/nor, verb agrees with the closer noun ("students WERE") 🧠',
+    wrongMsg: 'Gotcha! Closer subject is plural ("students"), so it must be WERE!',
+  },
+  {
+    id: 3,
+    tag: 'PUH 101 • Disease Control',
+    statement: 'Incidence rate measures ONLY new cases of a disease over a specific time period.',
+    isFact: true,
+    rightMsg: 'Clean sheet! Never confuse Incidence (new cases) with Prevalence (all cases) 🔥',
+    wrongMsg: 'Careful! Incidence = NEW cases only. Prevalence = old + new cases.',
+  },
+  {
+    id: 4,
+    tag: 'Campus Survival • CGPA',
+    statement: 'A 3.49 CGPA on a Nigerian 5.0 grading scale earns you Second Class Upper (2.1).',
+    isFact: false,
+    rightMsg: 'Facts! 2.1 starts at 3.50. Missing by 0.01 hurts—every 1-unit course counts 💀',
+    wrongMsg: 'Painful trap! 3.49 is Second Class Lower (2.2). 2.1 starts strictly at 3.50!',
+  },
+];
+
+const INITIAL_MESSAGES: ChatMessage[] = [
+  {
+    id: 'm1',
+    nickname: 'tobi_greatife',
+    school: 'OAU',
+    level: '100L',
+    isFounding: true,
+    text: 'Abeg who don write GST 101 test? Dem say the questions tough die 😭',
+    time: '2m ago',
+    scope: 'OAU',
+  },
+  {
+    id: 'm2',
+    nickname: 'amaka_med',
+    school: 'UNN',
+    level: '200L',
+    isFounding: true,
+    text: 'Check the 60-second gist under PUH 101, 3 questions from our test came straight from there!',
+    time: '4m ago',
+    scope: 'UNN',
+  },
+  {
+    id: 'm3',
+    nickname: 'khalid_akoka',
+    school: 'UNILAG',
+    level: '100L',
+    isFounding: false,
+    text: 'UNILAG still #1 on Campus Wars 🏆 Nobody fit catch us this week!',
+    time: '7m ago',
+    scope: 'UNILAG',
+  },
+];
+
 export default function HomePage() {
+  const [activeTab, setActiveTab] = useState<TabView>('home');
+  const [selectedSchool, setSelectedSchool] = useState<School>(SCHOOLS[0]);
+  const [showSchoolModal, setShowSchoolModal] = useState(false);
+  const [showCoachModal, setShowCoachModal] = useState(false);
+
+  // Gamification state
+  const [shieldPercent, setShieldPercent] = useState(34);
+  const [streakDays] = useState(4);
+  const [userPoints, setUserPoints] = useState(85);
+
+  // Campus Poll state
+  const [pollChoice, setPollChoice] = useState<number | null>(null);
+  const pollOptions = [
+    { label: 'No, vibes & prayers only 😂', baseVotes: 68 },
+    { label: 'Small small, 1 topic a day', baseVotes: 24 },
+    { label: 'I don finish the syllabus 📚', baseVotes: 8 },
+  ];
+
+  // Blitz Game state
+  const [blitzIdx, setBlitzIdx] = useState(0);
+  const [blitzResult, setBlitzResult] = useState<{ correct: boolean; msg: string } | null>(null);
+
+  // Campus Yard Chat state
+  const [yardFilter, setYardFilter] = useState<'all' | 'myschool'>('all');
+  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
+  const [chatInput, setChatInput] = useState('');
+  const [chatWarning, setChatWarning] = useState('');
+  const [freeMsgsLeft, setFreeMsgsLeft] = useState(3);
+
+  // Courses state
   const [level, setLevel] = useState<'100' | '200'>('100');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const foundingSeatsLeft = 37;
+  // Assignment Coach Demo
+  const [coachText, setCoachText] = useState('');
+  const [coachAnswer, setCoachAnswer] = useState('');
+
+  const handleVotePoll = (idx: number) => {
+    if (pollChoice === null) {
+      setShieldPercent((p) => Math.min(100, p + 6));
+      setUserPoints((pts) => pts + 5);
+    }
+    setPollChoice(idx);
+  };
+
+  const handleBlitzAnswer = (pickedFact: boolean) => {
+    const card = BLITZ_CARDS[blitzIdx];
+    const isCorrect = pickedFact === card.isFact;
+    setBlitzResult({
+      correct: isCorrect,
+      msg: isCorrect ? card.rightMsg : card.wrongMsg,
+    });
+    if (isCorrect) {
+      setShieldPercent((p) => Math.min(100, p + 12));
+      setUserPoints((pts) => pts + 15);
+    }
+  };
+
+  const nextBlitzCard = () => {
+    setBlitzResult(null);
+    setBlitzIdx((i) => (i + 1) % BLITZ_CARDS.length);
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    setChatWarning('');
+    const text = chatInput.trim();
+    if (!text) return;
+
+    // Anti-spam check: block URLs and phone numbers
+    if (/(http|https|\.com|\.ng|wa\.me|\d{10,11})/i.test(text)) {
+      setChatWarning('Links and phone numbers are blocked to keep scammers out of The Yard.');
+      return;
+    }
+
+    if (freeMsgsLeft <= 0) {
+      setChatWarning('Daily free chat limit reached (3/3). Unlock a Pass for unlimited campus banter!');
+      return;
+    }
+
+    const newMsg: ChatMessage = {
+      id: Date.now().toString(),
+      nickname: 'you_fresh',
+      school: selectedSchool.short,
+      level: `${level}L`,
+      isFounding: false,
+      text,
+      time: 'Just now',
+      scope: selectedSchool.short,
+    };
+
+    setMessages([newMsg, ...messages]);
+    setChatInput('');
+    setFreeMsgsLeft((c) => c - 1);
+  };
+
+  const getShieldStatus = () => {
+    if (shieldPercent < 40) return { label: 'Vibes & Prayers 😅', color: 'from-rose-500 to-amber-500', text: 'text-rose-600' };
+    if (shieldPercent < 75) return { label: 'Safe Zone 🛡️', color: 'from-amber-500 to-teal-500', text: 'text-teal-700' };
+    return { label: 'First Class Ready 🔥', color: 'from-emerald-500 to-blue-600', text: 'text-emerald-700' };
+  };
+
+  const shieldInfo = getShieldStatus();
+  const visibleMessages = yardFilter === 'all' ? messages : messages.filter((m) => m.school === selectedSchool.short);
+
+  const sortedSchools = [...SCHOOLS].sort((a, b) => b.points - a.points);
 
   return (
-    <div className="min-h-screen bg-paper-surface pb-20">
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-700 via-brand-500 to-blue-600 flex items-center justify-center shadow-sm relative">
-            <BookOpen className="w-5 h-5 text-white" />
-            <Sparkles className="w-3 h-3 text-electric-gold absolute top-1 right-1" />
+    <div className="min-h-screen bg-[#F4F7F6] pb-24">
+      {/* 1. Sticky Top Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-[#167C78] to-blue-600 flex items-center justify-center shadow-sm relative">
+            <BookOpen className="w-4 h-4 text-white" />
+            <Sparkles className="w-2.5 h-2.5 text-amber-300 absolute top-1 right-1" />
           </div>
-          <span className="font-extrabold text-xl tracking-tight text-ink-primary">Jotta</span>
+          <span className="font-extrabold text-lg tracking-tight text-slate-900">Jotta</span>
+
+          {/* Clickable School Switcher */}
+          <button
+            onClick={() => setShowSchoolModal(true)}
+            className="ml-1 flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-full text-[11px] font-bold text-slate-800 transition-colors"
+          >
+            <span>{selectedSchool.short}</span>
+            <ChevronDown className="w-3 h-3 text-slate-500" />
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
-          <button className="px-3.5 py-1.5 bg-brand-50 text-brand-700 text-xs font-bold rounded-xl border border-brand-200">
+          <div className="flex items-center gap-1 px-2 py-1 bg-amber-50 border border-amber-200 rounded-full text-[11px] font-bold text-amber-800">
+            <Flame className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+            <span>{streakDays}d</span>
+          </div>
+          <button
+            onClick={() => setActiveTab('pass')}
+            className="px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg"
+          >
             Sign In
           </button>
         </div>
       </header>
 
-      <main className="max-w-md mx-auto px-4 pt-4 space-y-4">
-        <div className="p-3.5 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-electric-gold/30 rounded-2xl flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 bg-amber-500/20 text-electric-gold rounded-lg">
-              <Sparkles className="w-4 h-4" />
-            </span>
-            <div>
-              <p className="text-xs font-extrabold text-amber-950">Founding Semester Offer</p>
-              <p className="text-[11px] text-amber-900 font-medium">₦2,500 instead of ₦3,000</p>
-            </div>
-          </div>
-          <span className="text-[11px] font-black bg-electric-gold text-slate-950 px-2.5 py-1 rounded-full shadow-sm">
-            {foundingSeatsLeft} of 100 left
-          </span>
-        </div>
-
-        <div className="p-6 bg-gradient-to-br from-brand-800 via-brand-700 to-teal-900 text-white rounded-3xl shadow-xl relative overflow-hidden">
-          <span className="inline-block text-[11px] font-bold tracking-wider uppercase bg-white/10 px-2.5 py-0.5 rounded-full text-brand-100 mb-2">
-            Public Health Department
-          </span>
-          <h1 className="text-2xl font-black leading-tight tracking-tight mb-2">
-            Study smarter, <br />not longer.
-          </h1>
-          <p className="text-xs text-brand-100 leading-relaxed mb-4">
-            Undergraduate notes broken into plain words, worked examples, and instant exam quizzes.
-          </p>
-
-          <button className="w-full py-3 bg-brand-500 hover:bg-brand-400 text-slate-950 font-black rounded-xl text-sm shadow-tactile-dark active:translate-y-1 transition-all flex items-center justify-center gap-1.5">
-            Get Your Study Pass <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-4 bg-white border border-stone-200 rounded-2xl shadow-sm flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-electric-gold">
-              <Flame className="w-5 h-5 fill-electric-gold" />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-900">Term of the Day</span>
-                <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded">8:00 AM WAT</span>
+      {/* MAIN CONTAINER */}
+      <main className="max-w-[42rem] mx-auto px-3.5 pt-3.5 space-y-4">
+        {/* ================= HOME TAB ================= */}
+        {activeTab === 'home' && (
+          <>
+            {/* A. Carryover Shield + Founding Strip */}
+            <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <Shield className="w-4 h-4 text-[#167C78]" />
+                  <span className="text-xs font-bold text-slate-900">Carryover Shield</span>
+                </div>
+                <span className={`text-[11px] font-extrabold ${shieldInfo.text}`}>
+                  {shieldInfo.label} ({shieldPercent}%)
+                </span>
               </div>
-              <p className="text-[11px] text-slate-500">Solve today&apos;s puzzle in 3 tries</p>
+              <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className={`h-full bg-gradient-to-r ${shieldInfo.color} transition-all duration-500`}
+                  style={{ width: `${shieldPercent}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
+                <span>Play 1 quick game or quiz to boost shield</span>
+                <span className="font-bold text-slate-800">{userPoints} pts</span>
+              </div>
+            </div>
+
+            {/* B. Bento Action Grid: 2 Side-by-Side Vibrant Tiles */}
+            <div className="grid grid-cols-2 gap-3">
+              {/* Tile 1: Fact or Cap 30s Game */}
+              <button
+                onClick={() => setActiveTab('blitz')}
+                className="text-left p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-[#0F3D3E] text-white rounded-2xl shadow-md relative overflow-hidden active:scale-[0.98] transition-transform"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="p-1.5 bg-amber-400/20 text-amber-400 rounded-lg">
+                    <Zap className="w-4 h-4 fill-amber-400" />
+                  </span>
+                  <span className="text-[10px] font-bold bg-white/10 px-2 py-0.5 rounded text-teal-200">
+                    8 AM WAT
+                  </span>
+                </div>
+                <h3 className="font-extrabold text-sm leading-snug mb-1">Fact or Cap?</h3>
+                <p className="text-[11px] text-slate-300 leading-tight">
+                  30-sec speed game. Beat {selectedSchool.short} rivals.
+                </p>
+              </button>
+
+              {/* Tile 2: Snap Assignment Rescue */}
+              <button
+                onClick={() => setShowCoachModal(true)}
+                className="text-left p-4 bg-gradient-to-br from-[#167C78] to-blue-600 text-white rounded-2xl shadow-md relative overflow-hidden active:scale-[0.98] transition-transform"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="p-1.5 bg-white/20 text-white rounded-lg">
+                    <Camera className="w-4 h-4" />
+                  </span>
+                  <span className="text-[10px] font-bold bg-black/20 px-2 py-0.5 rounded text-white">
+                    AI Coach
+                  </span>
+                </div>
+                <h3 className="font-extrabold text-sm leading-snug mb-1">Snap Assignment</h3>
+                <p className="text-[11px] text-blue-100 leading-tight">
+                  Got urgent homework? Get the answer breakdown fast.
+                </p>
+              </button>
+            </div>
+
+            {/* C. Campus Wars Leaderboard Ticker */}
+            <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-sm">
+              <div className="flex items-center justify-between mb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <Trophy className="w-4 h-4 text-amber-500" />
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                    Campus Wars • Weekly Cup
+                  </h3>
+                </div>
+                <span className="text-[10px] font-bold text-[#167C78]">All Naija Unis</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {sortedSchools.slice(0, 3).map((sch, idx) => {
+                  const isMine = sch.id === selectedSchool.id;
+                  return (
+                    <div
+                      key={sch.id}
+                      className={`p-2 rounded-xl border text-center ${
+                        isMine
+                          ? 'bg-[#EFFAF8] border-[#167C78] ring-1 ring-[#167C78]/30'
+                          : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                    >
+                      <span className="text-xs block font-black text-slate-900">
+                        {idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'} {sch.short}
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        {(sch.points / 1000).toFixed(1)}k pts
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* D. "The Yard" Live Campus Chat Preview */}
+            <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <h3 className="text-sm font-extrabold text-slate-900">The Campus Yard</h3>
+                  <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                    142 online
+                  </span>
+                </div>
+                <button
+                  onClick={() => setActiveTab('yard')}
+                  className="text-xs font-bold text-[#167C78] flex items-center gap-0.5"
+                >
+                  Open Chat <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {messages.slice(0, 2).map((msg) => (
+                  <div key={msg.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 text-xs">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <span className="font-bold text-slate-900">@{msg.nickname}</span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 bg-teal-50 text-[#146361] border border-teal-200/60 rounded">
+                        {msg.school} • {msg.level}
+                      </span>
+                      {msg.isFounding && <span className="text-[10px]" title="Founding Member">👑</span>}
+                    </div>
+                    <p className="text-slate-700 leading-snug">{msg.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* E. 1-Tap Daily Campus Poll */}
+            <div className="p-4 bg-slate-900 text-white rounded-2xl shadow-md space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                  📊 Daily Campus Pulse
+                </span>
+                <span className="text-[10px] text-slate-400">1-tap anonymous vote</span>
+              </div>
+              <p className="text-sm font-bold leading-snug">
+                Be honest: Have you opened any lecture note this week?
+              </p>
+
+              <div className="space-y-2">
+                {pollOptions.map((opt, idx) => {
+                  const total = 100 + (pollChoice !== null ? 1 : 0);
+                  const pct = Math.round(((opt.baseVotes + (pollChoice === idx ? 1 : 0)) / total) * 100);
+                  const picked = pollChoice === idx;
+
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => handleVotePoll(idx)}
+                      className={`w-full text-left p-2.5 rounded-xl border text-xs relative overflow-hidden transition-all ${
+                        picked
+                          ? 'border-teal-400 bg-white/15 font-bold'
+                          : 'border-white/15 bg-white/5 hover:bg-white/10'
+                      }`}
+                    >
+                      {pollChoice !== null && (
+                        <div
+                          className="absolute inset-y-0 left-0 bg-teal-500/25 transition-all duration-500"
+                          style={{ width: `${pct}%` }}
+                        />
+                      )}
+                      <div className="relative flex items-center justify-between">
+                        <span>{opt.label}</span>
+                        {pollChoice !== null && <span className="font-bold text-teal-300">{pct}%</span>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* F. Founding Offer + Quick Courses Preview */}
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between">
+              <div>
+                <p className="text-xs font-extrabold text-amber-950">Founding Semester Pass: ₦2,500</p>
+                <p className="text-[11px] text-amber-800">Unlocks all courses, unlimited chat &amp; AI Coach</p>
+              </div>
+              <button
+                onClick={() => setActiveTab('pass')}
+                className="px-3 py-1.5 bg-amber-500 text-slate-950 text-xs font-black rounded-lg shrink-0"
+              >
+                37 / 100 left
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* ================= THE YARD (LIVE CHAT) TAB ================= */}
+        {activeTab === 'yard' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">The Campus Yard</h2>
+                <p className="text-xs text-slate-500">Banter, test updates &amp; study tips across Nigeria</p>
+              </div>
+              <span className="text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full">
+                {freeMsgsLeft} free left
+              </span>
+            </div>
+
+            {/* Scope Filter */}
+            <div className="flex gap-1.5 p-1 bg-slate-200/70 rounded-xl">
+              <button
+                onClick={() => setYardFilter('all')}
+                className={`flex-1 py-1.5 text-xs font-bold rounded-lg ${
+                  yardFilter === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                All Naija Campuses
+              </button>
+              <button
+                onClick={() => setYardFilter('myschool')}
+                className={`flex-1 py-1.5 text-xs font-bold rounded-lg ${
+                  yardFilter === 'myschool' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                {selectedSchool.short} Only
+              </button>
+            </div>
+
+            {/* Compose Form */}
+            <form onSubmit={handleSendChat} className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-2">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder={`Drop gist as @you_fresh (${selectedSchool.short})...`}
+                  className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-[#167C78]"
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 py-2 bg-[#167C78] text-white rounded-xl flex items-center justify-center"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </div>
+              {chatWarning && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {chatWarning}
+                </p>
+              )}
+            </form>
+
+            {/* Messages Stream */}
+            <div className="space-y-2.5">
+              {visibleMessages.map((m) => (
+                <div key={m.id} className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-extrabold text-slate-900">@{m.nickname}</span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#EFFAF8] text-[#146361] border border-teal-200/70">
+                        {m.school} • {m.level}
+                      </span>
+                      {m.isFounding && <span className="text-xs">👑</span>}
+                    </div>
+                    <span className="text-[10px] text-slate-400">{m.time}</span>
+                  </div>
+                  <p className="text-xs text-slate-700 leading-relaxed">{m.text}</p>
+                </div>
+              ))}
             </div>
           </div>
-          <button className="px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-xl active:translate-y-0.5">
-            Play
-          </button>
-        </div>
+        )}
 
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search topics or terms (e.g. Epidemiology)..."
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-stone-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
-          />
-        </div>
-
-        <div className="flex gap-2 p-1 bg-stone-200/70 rounded-xl">
-          <button
-            onClick={() => setLevel('100')}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
-              level === '100' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            100 Level
-          </button>
-          <button
-            onClick={() => setLevel('200')}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
-              level === '200' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            200 Level
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          <div className="p-4 bg-white border border-stone-200 rounded-2xl shadow-sm hover:border-brand-500 transition-all">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-black text-brand-700 bg-brand-50 border border-brand-200 px-2 py-0.5 rounded-md">
-                PUH 101
-              </span>
-              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" /> Free Preview
+        {/* ================= FACT OR CAP BLITZ TAB ================= */}
+        {activeTab === 'blitz' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">⚡ Fact or Cap?</h2>
+                <p className="text-xs text-slate-500">Tap fast to earn points for {selectedSchool.short}</p>
+              </div>
+              <span className="text-xs font-bold text-[#167C78] bg-[#EFFAF8] px-2.5 py-1 rounded-lg">
+                Card {blitzIdx + 1} / {BLITZ_CARDS.length}
               </span>
             </div>
-            <h3 className="font-bold text-sm text-slate-900 mb-1">
-              Introduction to Public Health &amp; Disease Surveillance
-            </h3>
-            <p className="text-[11px] text-slate-500 mb-3">
-              Principles of epidemiology, disease vectors, and health indicators.
-            </p>
-            <div className="flex items-center justify-between text-xs pt-2 border-t border-stone-100">
-              <span className="text-slate-500 text-[11px]">8 Topics • Quizzes included</span>
-              <span className="font-bold text-brand-700 flex items-center gap-0.5">
-                Open Course <ChevronRight className="w-3.5 h-3.5" />
-              </span>
-            </div>
-          </div>
 
-          <div className="p-4 bg-white border border-stone-200 rounded-2xl shadow-sm opacity-90">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-black text-slate-700 bg-stone-100 px-2 py-0.5 rounded-md">
-                PUH 102
+            <div className="p-6 bg-gradient-to-br from-slate-900 to-[#0F3D3E] text-white rounded-3xl shadow-xl space-y-5">
+              <span className="inline-block text-[11px] font-bold uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-md text-teal-200">
+                {BLITZ_CARDS[blitzIdx].tag}
               </span>
-              <span className="text-[11px] font-bold text-slate-600 bg-stone-100 px-2 py-0.5 rounded-full flex items-center gap-1">
-                <Lock className="w-3 h-3 text-slate-400" /> Pass Required
-              </span>
-            </div>
-            <h3 className="font-bold text-sm text-slate-900 mb-1">
-              Environmental Health &amp; Sanitation Systems
-            </h3>
-            <p className="text-[11px] text-slate-500 mb-3">
-              Water purification, waste disposal, and urban sanitation regulations.
-            </p>
-            <div className="flex items-center justify-between text-xs pt-2 border-t border-stone-100">
-              <span className="text-slate-500 text-[11px]">6 Topics</span>
-              <span className="font-semibold text-slate-400 flex items-center gap-0.5">
-                Unlock with Pass <ChevronRight className="w-3.5 h-3.5" />
-              </span>
+
+              <p className="text-lg font-bold leading-relaxed">
+                &ldquo;{BLITZ_CARDS[blitzIdx].statement}&rdquo;
+              </p>
+
+              {!blitzResult ? (
+                <div className="grid grid-cols-2 gap-3 pt-2">
+                  <button
+                    onClick={() => handleBlitzAnswer(true)}
+                    className="py-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-2xl text-sm active:scale-95 transition-all"
+                  >
+                    ✅ FACT
+                  </button>
+                  <button
+                    onClick={() => handleBlitzAnswer(false)}
+                    className="py-3.5 bg-rose-500 hover:bg-rose-400 text-white font-black rounded-2xl text-sm active:scale-95 transition-all"
+                  >
+                    🧢 CAP
+                  </button>
+                </div>
+              ) : (
+                <div
+                  className={`p-4 rounded-2xl border space-y-3 ${
+                    blitzResult.correct
+                      ? 'bg-emerald-500/20 border-emerald-400/50'
+                      : 'bg-rose-500/20 border-rose-400/50'
+                  }`}
+                >
+                  <p className="text-sm font-bold">{blitzResult.msg}</p>
+                  <button
+                    onClick={nextBlitzCard}
+                    className="w-full py-2.5 bg-white text-slate-900 font-extrabold text-xs rounded-xl"
+                  >
+                    Next Card →
+                  </button>
+                </div>
+              )}
             </div>
           </div>
-        </div>
+        )}
 
-        <footer className="pt-6 border-t border-stone-200 text-center space-y-2">
-          <div className="flex justify-center gap-4 text-xs font-medium text-slate-500">
-            <a href="/cgpa" className="hover:text-brand-700 font-bold text-brand-700">CGPA Calculator</a>
-            <span>•</span>
-            <a href="/terms" className="hover:text-brand-700">Terms &amp; Privacy</a>
-            <span>•</span>
-            <a href="/faq" className="hover:text-brand-700">FAQ</a>
+        {/* ================= COURSES TAB ================= */}
+        {activeTab === 'courses' && (
+          <div className="space-y-3.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search courses or topics (e.g. GST 101, PUH)..."
+                className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-[#167C78]"
+              />
+            </div>
+
+            <div className="flex gap-1.5 p-1 bg-slate-200/70 rounded-xl">
+              <button
+                onClick={() => setLevel('100')}
+                className={`flex-1 py-1.5 text-xs font-bold rounded-lg ${
+                  level === '100' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                100 Level
+              </button>
+              <button
+                onClick={() => setLevel('200')}
+                className={`flex-1 py-1.5 text-xs font-bold rounded-lg ${
+                  level === '200' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                200 Level
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[#146361] bg-[#EFFAF8] border border-teal-200/70 px-2 py-0.5 rounded-md">
+                      PUH 101
+                    </span>
+                    <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
+                      All Schools
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" /> Free Preview
+                  </span>
+                </div>
+                <h3 className="font-bold text-sm text-slate-900 mb-1">
+                  Introduction to Public Health &amp; Disease Surveillance
+                </h3>
+                <p className="text-xs text-slate-500 mb-3">
+                  Includes ⚡ 60-Second Gist cheat sheets &amp; full textbook notes.
+                </p>
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+                  <span className="text-slate-500">8 Topics • Audio Listen</span>
+                  <span className="font-bold text-[#167C78]">Open Course →</span>
+                </div>
+              </div>
+
+              <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
+                      GST 101
+                    </span>
+                    <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
+                      National Course
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md flex items-center gap-1">
+                    <Lock className="w-3 h-3" /> Pass Required
+                  </span>
+                </div>
+                <h3 className="font-bold text-sm text-slate-900 mb-1">
+                  Use of English &amp; Communication Skills
+                </h3>
+                <p className="text-xs text-slate-500 mb-3">
+                  Required across all {selectedSchool.short} departments. Concord, tenses &amp; essay tricks.
+                </p>
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+                  <span className="text-slate-500">12 Topics • Quizzes</span>
+                  <span className="font-semibold text-slate-400">Unlock with Pass →</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <p className="text-[11px] text-slate-400">
-            Jotta Ventures © 2026. Built for Nigerian tertiary institutions.
-          </p>
-        </footer>
+        )}
+
+        {/* ================= PASS & PRICING TAB ================= */}
+        {activeTab === 'pass' && (
+          <div className="space-y-3.5">
+            <div className="p-5 bg-gradient-to-br from-slate-900 to-[#146361] text-white rounded-2xl shadow-lg">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                Founding Offer • 37 of 100 seats left
+              </span>
+              <h2 className="text-xl font-extrabold mt-1 mb-1">Get Full Campus Access</h2>
+              <p className="text-xs text-slate-300">
+                Unlocks all {selectedSchool.short} &amp; National courses, unlimited Campus Yard chat, and Assignment Photo Rescue.
+              </p>
+            </div>
+
+            <div className="p-4 bg-white border-2 border-[#167C78] rounded-2xl shadow-sm space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-sm text-slate-900">Semester Pass (150 Days)</span>
+                <div className="text-right">
+                  <span className="text-xs line-through text-slate-400 mr-1.5">₦3,000</span>
+                  <span className="text-base font-black text-[#167C78]">₦2,500</span>
+                </div>
+              </div>
+              <p className="text-xs text-slate-500">Covers your full semester + exams. Founding badge 👑 included.</p>
+              <button className="w-full py-2.5 bg-gradient-to-r from-[#167C78] to-blue-600 text-white font-bold text-xs rounded-xl">
+                Pay via Bank Transfer
+              </button>
+            </div>
+
+            <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm flex items-center justify-between">
+              <div>
+                <p className="font-bold text-sm text-slate-900">Monthly Pass (30 Days)</p>
+                <p className="text-xs text-slate-500">Quick test &amp; assignment rescue</p>
+              </div>
+              <span className="font-black text-sm text-slate-900">₦1,200</span>
+            </div>
+
+            <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm flex items-center justify-between">
+              <div>
+                <p className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-[#167C78]" /> Study Group (3–8 Friends)
+                </p>
+                <p className="text-xs text-slate-500">Save ₦800 each • Instant group codes</p>
+              </div>
+              <span className="font-black text-sm text-slate-900">₦2,200/ea</span>
+            </div>
+          </div>
+        )}
       </main>
+
+      {/* 2. Sticky Native-Feel Mobile Bottom Navigation Bar */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 flex items-center justify-around max-w-[42rem] mx-auto">
+        <button
+          onClick={() => setActiveTab('home')}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl ${
+            activeTab === 'home' ? 'text-[#167C78]' : 'text-slate-400'
+          }`}
+        >
+          <Home className="w-5 h-5" />
+          <span className="text-[10px] font-bold">Home</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('yard')}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl relative ${
+            activeTab === 'yard' ? 'text-[#167C78]' : 'text-slate-400'
+          }`}
+        >
+          <MessageSquare className="w-5 h-5" />
+          <span className="w-2 h-2 bg-emerald-500 rounded-full absolute top-1 right-2.5" />
+          <span className="text-[10px] font-bold">The Yard</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('blitz')}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl ${
+            activeTab === 'blitz' ? 'text-[#167C78]' : 'text-slate-400'
+          }`}
+        >
+          <Zap className="w-5 h-5" />
+          <span className="text-[10px] font-bold">Fact/Cap</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('courses')}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl ${
+            activeTab === 'courses' ? 'text-[#167C78]' : 'text-slate-400'
+          }`}
+        >
+          <BookOpen className="w-5 h-5" />
+          <span className="text-[10px] font-bold">Courses</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('pass')}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl ${
+            activeTab === 'pass' ? 'text-[#167C78]' : 'text-slate-400'
+          }`}
+        >
+          <Ticket className="w-5 h-5" />
+          <span className="text-[10px] font-bold">Pass</span>
+        </button>
+      </nav>
+
+      {/* 3. School Selection Modal (Multi-School Architecture) */}
+      {showSchoolModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-3 max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Choose Your Campus</h3>
+                <p className="text-[11px] text-slate-500">Added by Admin • Earn points for your school</p>
+              </div>
+              <button onClick={() => setShowSchoolModal(false)} className="p-1 text-slate-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {SCHOOLS.map((sch) => (
+                <button
+                  key={sch.id}
+                  onClick={() => {
+                    setSelectedSchool(sch);
+                    setShowSchoolModal(false);
+                  }}
+                  className={`w-full text-left p-3 rounded-xl border flex items-center justify-between transition-all ${
+                    selectedSchool.id === sch.id
+                      ? 'border-[#167C78] bg-[#EFFAF8]'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div>
+                    <span className="font-extrabold text-xs text-slate-900 block">{sch.short}</span>
+                    <span className="text-[11px] text-slate-500">{sch.name}</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-600">{sch.points.toLocaleString()} pts</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. Snap Assignment Rescue Preview Modal */}
+      {showCoachModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#167C78] flex items-center gap-1.5">
+                <Camera className="w-4 h-4" /> Assignment Rescue
+              </span>
+              <button onClick={() => setShowCoachModal(false)} className="p-1 text-slate-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Type your assignment question (or snap a photo once live) to get the exact points lecturers want:
+            </p>
+            <textarea
+              value={coachText}
+              onChange={(e) => setCoachText(e.target.value)}
+              placeholder="e.g. Differentiate between active and passive disease surveillance..."
+              rows={3}
+              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-[#167C78]"
+            />
+            <button
+              onClick={() =>
+                setCoachAnswer(
+                  'Key Points Lecturers Expect: 1) Active = health workers actively search for cases (accurate, costly). 2) Passive = clinics send routine reports (cheap, risks underreporting). Give 1 Nigerian Lassa fever example for full marks!'
+                )
+              }
+              className="w-full py-2.5 bg-gradient-to-r from-[#167C78] to-blue-600 text-white font-bold text-xs rounded-xl"
+            >
+              Break It Down Fast ⚡
+            </button>
+
+            {coachAnswer && (
+              <div className="p-3 bg-[#EFFAF8] border border-teal-200 rounded-xl text-xs text-slate-800 leading-relaxed">
+                {coachAnswer}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
