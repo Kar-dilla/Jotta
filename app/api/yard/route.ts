@@ -15,6 +15,10 @@ export async function POST(req: Request) {
     const schoolShort = String(input.schoolShort || 'UNILAG').slice(0, 16);
     const level = String(input.level || '100L').slice(0, 10);
     const nickname = String(input.nickname || 'fresh_student').slice(0, 20);
+    const parentId = input.parentId;
+    if (parentId !== undefined && (typeof parentId !== 'string' || parentId.length > 64)) {
+      return NextResponse.json({ error: 'Invalid reply target.' }, { status: 400 });
+    }
 
     if (!content || content.length > 300) {
       return NextResponse.json({ error: 'Message must be 1 to 300 characters.' }, { status: 400 });
@@ -26,11 +30,31 @@ export async function POST(req: Request) {
       );
     }
 
+    if (typeof parentId === 'string') {
+      const parent = await db.yardMessage.findFirst({
+        where: { id: parentId, isDeleted: false, topicId: null },
+        select: { id: true },
+      });
+      if (!parent) {
+        return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
+      }
+    }
+
     const msg = await db.yardMessage.create({
-      data: { schoolShort, level, nickname, content, isFounding: false },
+      data: { schoolShort, level, nickname, content, isFounding: false, parentId },
     });
 
-    return NextResponse.json({ message: msg });
+    return NextResponse.json({
+      message: {
+        id: msg.id,
+        nickname: msg.nickname,
+        schoolShort: msg.schoolShort,
+        level: msg.level,
+        isFounding: msg.isFounding,
+        content: msg.content,
+        likes: msg.likes,
+      },
+    });
   } catch (error) {
     console.error('Yard POST error:', error);
     return NextResponse.json({ error: 'Could not send message' }, { status: 500 });

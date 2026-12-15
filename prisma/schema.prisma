@@ -265,6 +265,11 @@ model YardMessage {
   isFounding  Boolean  @default(false)
   content     String
   isDeleted   Boolean  @default(false)
+  likes       Int      @default(0)
+  likedBy     Json     @default("[]")
+  parentId    String?
+  parent      YardMessage? @relation("YardReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     YardMessage[] @relation("YardReplies")
   createdAt   DateTime @default(now())
 }
 

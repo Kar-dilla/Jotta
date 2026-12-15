@@ -43,12 +43,30 @@ export async function GET() {
       db.school.findMany({ where: { isActive: true }, orderBy: { points: 'desc' } }),
       db.course.findMany({
         orderBy: { code: 'asc' },
-        include: { topics: { select: { isFreePreview: true } } },
+        include: {
+          _count: { select: { topics: { where: { status: 'PUBLISHED' } } } },
+          topics: {
+            where: { status: 'PUBLISHED' },
+            select: { isFreePreview: true },
+          },
+        },
       }),
       db.yardMessage.findMany({
-        where: { isDeleted: false, topicId: null },
+        where: { isDeleted: false, topicId: null, parentId: null },
         orderBy: { createdAt: 'desc' },
         take: 40,
+        include: {
+          replies: {
+            where: { isDeleted: false },
+            orderBy: { createdAt: 'asc' },
+            include: {
+              replies: {
+                where: { isDeleted: false },
+                orderBy: { createdAt: 'asc' },
+              },
+            },
+          },
+        },
       }),
       db.blitzCard.findMany({ where: { isActive: true }, take: 10 }),
       db.foundingOfferSeat.count({
@@ -60,6 +78,7 @@ export async function GET() {
       }),
     ]);
 
+    const viewerKey = voterKey && voterKey.length <= 128 ? voterKey : null;
     let pollWithVotes = null;
     if (poll) {
       const [realVotes, userVoteRecord] = await Promise.all([
@@ -90,8 +109,38 @@ export async function GET() {
 
     return NextResponse.json({
       schools,
-      courses,
-      messages,
+      courses: courses.map(({ _count, ...course }) => ({
+        ...course,
+        topicCount: _count.topics,
+      })),
+      messages: messages.map((message) => {
+        const { likedBy, replies, ...messageData } = message;
+        return {
+          ...messageData,
+          hasLiked: viewerKey && Array.isArray(likedBy) ? likedBy.includes(viewerKey) : false,
+          replies: replies.map((reply) => {
+            const { likedBy: replyLikedBy, replies: nestedReplies, ...replyData } = reply;
+            return {
+              ...replyData,
+              hasLiked:
+                viewerKey && Array.isArray(replyLikedBy)
+                  ? replyLikedBy.includes(viewerKey)
+                  : false,
+              replies: nestedReplies.map((nestedReply) => {
+                const { likedBy: nestedLikedBy, ...nestedReplyData } = nestedReply;
+                return {
+                  ...nestedReplyData,
+                  hasLiked:
+                    viewerKey && Array.isArray(nestedLikedBy)
+                      ? nestedLikedBy.includes(viewerKey)
+                      : false,
+                  replies: [],
+                };
+              }),
+            };
+          }),
+        };
+      }),
       blitzCards,
       poll: pollWithVotes,
       foundingSeatsLeft: Math.max(0, 100 - confirmedSeats),

@@ -25,6 +25,8 @@ import {
   Check,
   Share2,
   Clock,
+  Heart,
+  MessageCircle,
 } from 'lucide-react';
 
 type TabView = 'home' | 'yard' | 'blitz' | 'courses' | 'pass';
@@ -46,6 +48,9 @@ interface ChatMessage {
   text: string;
   time: string;
   scope: 'all' | string;
+  likes: number;
+  hasLiked: boolean;
+  replies: ChatMessage[];
 }
 
 const SCHOOLS: School[] = [
@@ -100,6 +105,7 @@ interface Course {
   scope: string;
   meta: string;
   isFree: boolean;
+  topicCount: number;
 }
 
 interface BlitzCard {
@@ -131,6 +137,7 @@ interface BootstrapData {
     description: string;
     level: string;
     isNational: boolean;
+    topicCount: number;
     topics: Array<{ isFreePreview: boolean }>;
   }>;
   messages: Array<{
@@ -141,6 +148,31 @@ interface BootstrapData {
     isFounding: boolean;
     content: string;
     createdAt: string;
+    likes: number;
+    hasLiked: boolean;
+    replies: Array<{
+      id: string;
+      nickname: string;
+      schoolShort: string;
+      level: string;
+      isFounding: boolean;
+      content: string;
+      createdAt: string;
+      likes: number;
+      hasLiked: boolean;
+      replies: Array<{
+        id: string;
+        nickname: string;
+        schoolShort: string;
+        level: string;
+        isFounding: boolean;
+        content: string;
+        createdAt: string;
+        likes: number;
+        hasLiked: boolean;
+        replies: [];
+      }>;
+    }>;
   }>;
   blitzCards: BlitzCard[];
   poll: { id: string; question: string; options: PollOption[]; userVote: number | null } | null;
@@ -169,6 +201,7 @@ const COURSES: Course[] = [
     scope: 'All Schools',
     meta: '8 Topics • Audio Listen',
     isFree: true,
+    topicCount: 8,
   },
   {
     code: 'PUH 102',
@@ -178,6 +211,7 @@ const COURSES: Course[] = [
     scope: 'All Schools',
     meta: '6 Topics • Quizzes',
     isFree: false,
+    topicCount: 6,
   },
   {
     code: 'GST 101',
@@ -187,6 +221,7 @@ const COURSES: Course[] = [
     scope: 'National Course',
     meta: '12 Topics • Quizzes',
     isFree: false,
+    topicCount: 12,
   },
   {
     code: 'PUH 201',
@@ -196,6 +231,7 @@ const COURSES: Course[] = [
     scope: 'All Schools',
     meta: '10 Topics • Worked Examples',
     isFree: true,
+    topicCount: 10,
   },
   {
     code: 'PUH 202',
@@ -205,6 +241,7 @@ const COURSES: Course[] = [
     scope: 'All Schools',
     meta: '7 Topics • Quizzes',
     isFree: false,
+    topicCount: 7,
   },
 ];
 
@@ -218,6 +255,9 @@ const INITIAL_MESSAGES: ChatMessage[] = [
     text: 'Abeg who don write GST 101 test? Dem say the questions tough die 😭',
     time: '2m ago',
     scope: 'OAU',
+    likes: 8,
+    hasLiked: false,
+    replies: [],
   },
   {
     id: 'm2',
@@ -228,6 +268,9 @@ const INITIAL_MESSAGES: ChatMessage[] = [
     text: 'Check the 60-second gist under PUH 101, 3 questions from our test came straight from there!',
     time: '4m ago',
     scope: 'UNN',
+    likes: 5,
+    hasLiked: false,
+    replies: [],
   },
   {
     id: 'm3',
@@ -238,6 +281,9 @@ const INITIAL_MESSAGES: ChatMessage[] = [
     text: 'UNILAG still #1 on Campus Wars 🏆 Nobody fit catch us this week!',
     time: '7m ago',
     scope: 'UNILAG',
+    likes: 12,
+    hasLiked: false,
+    replies: [],
   },
 ];
 
@@ -245,6 +291,129 @@ const INITIAL_BLITZ_CARDS: BlitzCard[] = BLITZ_CARDS.map((card) => ({
   ...card,
   id: String(card.id),
 }));
+
+function updateMessageTree(
+  messages: ChatMessage[],
+  messageId: string,
+  update: (message: ChatMessage) => ChatMessage
+): ChatMessage[] {
+  return messages.map((message) =>
+    message.id === messageId
+      ? update(message)
+      : { ...message, replies: updateMessageTree(message.replies, messageId, update) }
+  );
+}
+
+interface YardPostProps {
+  message: ChatMessage;
+  depth?: number;
+  expandedReplyIds: string[];
+  replyDrafts: Record<string, string>;
+  replySubmittingIds: string[];
+  likeSubmittingIds: string[];
+  onLike: (messageId: string) => void;
+  onToggleReply: (messageId: string) => void;
+  onReplyDraftChange: (messageId: string, value: string) => void;
+  onReplySubmit: (event: React.FormEvent, parentId: string) => void;
+}
+
+function YardPost({
+  message,
+  depth = 0,
+  expandedReplyIds,
+  replyDrafts,
+  replySubmittingIds,
+  likeSubmittingIds,
+  onLike,
+  onToggleReply,
+  onReplyDraftChange,
+  onReplySubmit,
+}: YardPostProps) {
+  const isExpanded = expandedReplyIds.includes(message.id);
+
+  return (
+    <article className={`rounded-xl border border-[#262B36] bg-[#1D2028] p-3 ${depth > 0 ? 'ml-3' : ''}`}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-xs font-extrabold text-[#F5F5F7]">@{message.nickname}</span>
+          <span className="shrink-0 rounded border border-[#00D6C9]/25 bg-[#00D6C9]/10 px-1.5 py-0.5 text-xs font-bold text-[#00D6C9]">
+            {message.school} • {message.level}
+          </span>
+          {message.isFounding && (
+            <span title="Founding Member" aria-label="Founding Member">
+              <Crown className="h-3.5 w-3.5 text-[#F59E0B]" aria-hidden="true" strokeWidth={2} />
+            </span>
+          )}
+        </div>
+        <span className="shrink-0 text-xs text-[#6B7280]">{message.time}</span>
+      </div>
+      <p className="mt-2 break-words text-xs leading-relaxed text-[#C4C8D1]">{message.text}</p>
+      <div className="mt-2 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => onLike(message.id)}
+          disabled={likeSubmittingIds.includes(message.id)}
+          aria-label={message.hasLiked ? 'Unlike post' : 'Like post'}
+          aria-pressed={message.hasLiked}
+          className={`inline-flex items-center gap-1 text-xs tabular-nums ${
+            message.hasLiked ? 'text-[#FF5364]' : 'text-[#969BA7] hover:text-[#FF5364]'
+          }`}
+        >
+          <Heart className="h-4 w-4" fill={message.hasLiked ? 'currentColor' : 'none'} strokeWidth={2} />
+          {message.likes}
+        </button>
+        <button
+          type="button"
+          onClick={() => onToggleReply(message.id)}
+          aria-label={isExpanded ? 'Hide replies' : 'Show replies'}
+          aria-expanded={isExpanded}
+          className="inline-flex items-center gap-1 text-xs text-[#969BA7] hover:text-[#00D6C9]"
+        >
+          <MessageCircle className="h-4 w-4" strokeWidth={2} />
+          <span className="tabular-nums">{message.replies.length}</span>
+          Reply
+        </button>
+      </div>
+      {isExpanded && (
+        <div className="mt-3 space-y-2 border-l border-[#2E3442] pl-2">
+          {message.replies.map((reply) => (
+            <YardPost
+              key={reply.id}
+              message={reply}
+              depth={depth + 1}
+              expandedReplyIds={expandedReplyIds}
+              replyDrafts={replyDrafts}
+              replySubmittingIds={replySubmittingIds}
+              likeSubmittingIds={likeSubmittingIds}
+              onLike={onLike}
+              onToggleReply={onToggleReply}
+              onReplyDraftChange={onReplyDraftChange}
+              onReplySubmit={onReplySubmit}
+            />
+          ))}
+          <form onSubmit={(event) => onReplySubmit(event, message.id)} className="flex gap-2">
+            <input
+              type="text"
+              aria-label="Write a reply"
+              value={replyDrafts[message.id] ?? ''}
+              onChange={(event) => onReplyDraftChange(message.id, event.target.value)}
+              placeholder="Write a reply..."
+              className="min-w-0 flex-1 rounded-lg border border-[#2E3442] bg-[#14161B] px-3 py-2 text-xs text-[#F5F5F7] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#00D6C9]"
+            />
+            <button
+              type="submit"
+              aria-label="Send reply"
+              disabled={replySubmittingIds.includes(message.id)}
+              className="rounded-lg bg-gradient-to-r from-[#0D9488] to-[#2563EB] px-3 text-white"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" strokeWidth={2} />
+            </button>
+          </form>
+        </div>
+      )}
+    </article>
+  );
+}
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<TabView>('home');
@@ -280,11 +449,15 @@ export default function HomePage() {
   const [blitzSubmitting, setBlitzSubmitting] = useState(false);
 
   // Campus Yard Chat state
-  const [yardFilter, setYardFilter] = useState<'all' | 'myschool'>('all');
+  const [yardFilter, setYardFilter] = useState<'all' | 'myschool' | 'hot'>('all');
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [chatInput, setChatInput] = useState('');
   const [chatWarning, setChatWarning] = useState('');
   const [chatSubmitting, setChatSubmitting] = useState(false);
+  const [expandedReplyIds, setExpandedReplyIds] = useState<string[]>([]);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replySubmittingIds, setReplySubmittingIds] = useState<string[]>([]);
+  const [likeSubmittingIds, setLikeSubmittingIds] = useState<string[]>([]);
   const [freeMsgsLeft, setFreeMsgsLeft] = useState(3);
 
   // Courses state
@@ -344,8 +517,9 @@ export default function HomePage() {
             description: course.description,
             level: course.level.replace(/^L/, ''),
             scope: course.isNational ? 'National Course' : 'All Schools',
-            meta: `${course.topics.length} Topics • Quizzes`,
+            meta: `${course.topicCount} Topics • Quizzes`,
             isFree: course.topics.some((topic) => topic.isFreePreview),
+            topicCount: course.topicCount,
           }))
         );
         setMessages(
@@ -358,6 +532,33 @@ export default function HomePage() {
             text: message.content,
             time: 'Just now',
             scope: message.schoolShort,
+            likes: message.likes,
+            hasLiked: message.hasLiked,
+            replies: message.replies.map((reply) => ({
+              id: reply.id,
+              nickname: reply.nickname,
+              school: reply.schoolShort,
+              level: reply.level,
+              isFounding: reply.isFounding,
+              text: reply.content,
+              time: 'Just now',
+              scope: reply.schoolShort,
+              likes: reply.likes,
+              hasLiked: reply.hasLiked,
+              replies: reply.replies.map((nestedReply) => ({
+                id: nestedReply.id,
+                nickname: nestedReply.nickname,
+                school: nestedReply.schoolShort,
+                level: nestedReply.level,
+                isFounding: nestedReply.isFounding,
+                text: nestedReply.content,
+                time: 'Just now',
+                scope: nestedReply.schoolShort,
+                likes: nestedReply.likes,
+                hasLiked: nestedReply.hasLiked,
+                replies: [],
+              })),
+            })),
           }))
         );
         if (data.blitzCards.length > 0) {
@@ -519,24 +720,32 @@ export default function HomePage() {
     }
   };
 
-  const handleSendChat = async (e: React.FormEvent) => {
+  const handleSendChat = async (e: React.FormEvent, parentId?: string) => {
     e.preventDefault();
-    setChatWarning('');
-    const text = chatInput.trim();
+    const text = (parentId ? replyDrafts[parentId] : chatInput).trim();
     if (!text) return;
 
     // Anti-spam check: block URLs and phone numbers
     if (/(http|https|\.com|\.ng|wa\.me|\d{10,11})/i.test(text)) {
-      setChatWarning('Links and phone numbers are blocked to keep scammers out of The Yard.');
+      if (parentId) {
+        setChatWarning('Links and phone numbers are blocked to keep scammers out of The Yard.');
+      } else {
+        setChatWarning('Links and phone numbers are blocked to keep scammers out of The Yard.');
+      }
       return;
     }
 
-    if (freeMsgsLeft <= 0) {
+    if (!parentId && freeMsgsLeft <= 0) {
       setChatWarning('Daily free chat limit reached (3/3). Unlock a Pass for unlimited campus banter!');
       return;
     }
 
-    setChatSubmitting(true);
+    if (parentId) {
+      setReplySubmittingIds((current) => [...current, parentId]);
+    } else {
+      setChatWarning('');
+      setChatSubmitting(true);
+    }
     try {
       const response = await fetch('/api/yard', {
         method: 'POST',
@@ -546,6 +755,7 @@ export default function HomePage() {
           schoolShort: selectedSchool.short,
           level: `${level}L`,
           nickname: 'you_fresh',
+          ...(parentId ? { parentId } : {}),
         }),
       });
       const result = (await response.json()) as {
@@ -556,6 +766,7 @@ export default function HomePage() {
           level: string;
           isFounding: boolean;
           content: string;
+          likes: number;
         };
         error?: string;
       };
@@ -571,16 +782,70 @@ export default function HomePage() {
         text: saved.content,
         time: 'Just now',
         scope: saved.schoolShort,
+        likes: saved.likes,
+        hasLiked: false,
+        replies: [],
       };
-      setMessages((current) => [newMsg, ...current]);
-      setChatInput('');
-      setFreeMsgsLeft((count) => count - 1);
+      if (parentId) {
+        setMessages((current) =>
+          updateMessageTree(current, parentId, (message) => ({
+            ...message,
+            replies: [...message.replies, newMsg],
+          }))
+        );
+        setReplyDrafts((current) => ({ ...current, [parentId]: '' }));
+        setChatWarning('');
+      } else {
+        setMessages((current) => [newMsg, ...current]);
+        setChatInput('');
+        setFreeMsgsLeft((count) => count - 1);
+      }
     } catch (error) {
       console.error('Could not send yard message:', error);
       setChatWarning(error instanceof Error ? error.message : 'Could not send message.');
     } finally {
-      setChatSubmitting(false);
+      if (parentId) {
+        setReplySubmittingIds((current) => current.filter((id) => id !== parentId));
+      } else {
+        setChatSubmitting(false);
+      }
     }
+  };
+
+  const toggleMessageLike = async (messageId: string) => {
+    if (likeSubmittingIds.includes(messageId)) return;
+    setLikeSubmittingIds((current) => [...current, messageId]);
+    try {
+      const response = await fetch('/api/yard/like', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageId }),
+      });
+      const result = (await response.json()) as { likes?: number; hasLiked?: boolean; error?: string };
+      if (!response.ok || typeof result.likes !== 'number' || typeof result.hasLiked !== 'boolean') {
+        throw new Error(result.error ?? 'Could not update like.');
+      }
+      setMessages((current) =>
+        updateMessageTree(current, messageId, (message) => ({
+          ...message,
+          likes: result.likes as number,
+          hasLiked: result.hasLiked as boolean,
+        }))
+      );
+    } catch (error) {
+      console.error('Could not update yard like:', error);
+      setChatWarning(error instanceof Error ? error.message : 'Could not update like.');
+    } finally {
+      setLikeSubmittingIds((current) => current.filter((id) => id !== messageId));
+    }
+  };
+
+  const toggleReplyThread = (messageId: string) => {
+    setExpandedReplyIds((current) =>
+      current.includes(messageId)
+        ? current.filter((id) => id !== messageId)
+        : [...current, messageId]
+    );
   };
 
   const getShieldStatus = () => {
@@ -590,7 +855,17 @@ export default function HomePage() {
   };
 
   const shieldInfo = getShieldStatus();
-  const visibleMessages = yardFilter === 'all' ? messages : messages.filter((m) => m.school === selectedSchool.short);
+  const trendingMessages = [...messages].sort(
+    (first, second) =>
+      second.likes + second.replies.length - (first.likes + first.replies.length)
+  );
+  const trendingMessage = trendingMessages[0];
+  const visibleMessages =
+    yardFilter === 'hot'
+      ? trendingMessages
+      : yardFilter === 'all'
+        ? messages
+        : messages.filter((message) => message.school === selectedSchool.short);
 
   const sortedSchools = [...schools].sort((a, b) => b.points - a.points);
 
@@ -792,22 +1067,23 @@ export default function HomePage() {
               </div>
 
               <div className="space-y-2">
-                {messages.slice(0, 2).map((msg) => (
-                  <div key={msg.id} className="p-2.5 bg-elevated rounded-xl border border-[#262B36] text-xs">
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <span className="font-bold text-[#F5F5F7]">@{msg.nickname}</span>
-                      <span className="text-xs font-bold px-1.5 py-0.5 bg-[#00D6C9]/10 text-[#00D6C9] border border-[#00D6C9]/25 rounded">
-                        {msg.school} • {msg.level}
-                      </span>
-                      {msg.isFounding && (
-                        <span title="Founding Member" aria-label="Founding Member">
-                          <Crown className="w-3.5 h-3.5 text-[#F59E0B]" aria-hidden="true" strokeWidth={2} />
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[#C4C8D1] leading-snug">{msg.text}</p>
-                  </div>
-                ))}
+                {trendingMessage ? (
+                  <YardPost
+                    message={trendingMessage}
+                    expandedReplyIds={expandedReplyIds}
+                    replyDrafts={replyDrafts}
+                    replySubmittingIds={replySubmittingIds}
+                    likeSubmittingIds={likeSubmittingIds}
+                    onLike={toggleMessageLike}
+                    onToggleReply={toggleReplyThread}
+                    onReplyDraftChange={(messageId, value) =>
+                      setReplyDrafts((current) => ({ ...current, [messageId]: value }))
+                    }
+                    onReplySubmit={handleSendChat}
+                  />
+                ) : (
+                  <p className="text-xs text-[#969BA7]">No campus posts yet.</p>
+                )}
               </div>
             </div>
 
@@ -906,6 +1182,14 @@ export default function HomePage() {
               >
                 {selectedSchool.short} Only
               </button>
+              <button
+                onClick={() => setYardFilter('hot')}
+                className={`flex-1 py-2.5 text-sm font-bold rounded-lg ${
+                  yardFilter === 'hot' ? 'bg-[#14161B] text-[#F5F5F7] shadow-sm' : 'text-[#969BA7]'
+                }`}
+              >
+                Hot / Trending
+              </button>
             </div>
 
             {/* Compose Form */}
@@ -937,24 +1221,21 @@ export default function HomePage() {
 
             {/* Messages Stream */}
             <div className="space-y-2.5">
-              {visibleMessages.map((m) => (
-                <div key={m.id} className="p-3.5 bg-[#14161B] border border-[#262B36] rounded-2xl shadow-sm space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-extrabold text-[#F5F5F7]">@{m.nickname}</span>
-                      <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-[#00D6C9]/10 text-[#00D6C9] border border-[#00D6C9]/25">
-                        {m.school} • {m.level}
-                      </span>
-                      {m.isFounding && (
-                        <span title="Founding Member" aria-label="Founding Member">
-                          <Crown className="w-3.5 h-3.5 text-[#F59E0B]" aria-hidden="true" strokeWidth={2} />
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-xs text-[#6B7280]">{m.time}</span>
-                  </div>
-                  <p className="text-xs text-[#C4C8D1] leading-relaxed">{m.text}</p>
-                </div>
+              {visibleMessages.map((message) => (
+                <YardPost
+                  key={message.id}
+                  message={message}
+                  expandedReplyIds={expandedReplyIds}
+                  replyDrafts={replyDrafts}
+                  replySubmittingIds={replySubmittingIds}
+                  likeSubmittingIds={likeSubmittingIds}
+                  onLike={toggleMessageLike}
+                  onToggleReply={toggleReplyThread}
+                  onReplyDraftChange={(messageId, value) =>
+                    setReplyDrafts((current) => ({ ...current, [messageId]: value }))
+                  }
+                  onReplySubmit={handleSendChat}
+                />
               ))}
             </div>
           </div>
@@ -985,6 +1266,47 @@ export default function HomePage() {
                   {copiedResult ? <Check className="w-4 h-4" strokeWidth={2} /> : <Share2 className="w-4 h-4" strokeWidth={2} />}
                   {copiedResult ? 'Copied!' : 'Share Score on WhatsApp'}
                 </button>
+                <section className="rounded-2xl border border-[#262B36] bg-[#1D2028] p-4 text-left">
+                  <h3 className="font-heading text-sm font-bold text-[#F5F5F7]">Campus Rank Impact</h3>
+                  <div className="mt-3 flex items-center justify-between gap-3">
+                    <span className="text-sm font-bold text-[#00D6C9]">{selectedSchool.short}</span>
+                    <span className="font-heading text-lg font-extrabold tabular-nums text-[#F5F5F7]">
+                      #{sortedSchools.findIndex((school) => school.id === selectedSchool.id) + 1}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#969BA7]">
+                    <span className="tabular-nums">{correctIds.length * 15}</span> points contributed today
+                  </p>
+                </section>
+                <section className="rounded-2xl border border-[#262B36] bg-[#1D2028] p-4 text-left">
+                  <h3 className="font-heading text-sm font-bold text-[#F5F5F7]">Today&apos;s Answer Breakdown</h3>
+                  <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
+                    {blitzCards
+                      .filter((card) => playedIds.includes(card.id))
+                      .map((card) => {
+                        const wasCorrect = correctIds.includes(card.id);
+                        return (
+                          <article key={card.id} className="rounded-xl border border-[#2E3442] bg-[#14161B] p-3">
+                            <p className="text-xs leading-relaxed text-[#F5F5F7]">{card.statement}</p>
+                            <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-[#00D6C9]">
+                              {card.isFact ? (
+                                <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                              ) : (
+                                <X className="h-3.5 w-3.5 text-[#FF5364]" strokeWidth={2} />
+                              )}
+                              Correct answer: {card.isFact ? 'FACT' : 'CAP'}
+                              <span className={wasCorrect ? 'text-[#B6FF55]' : 'text-[#FF5364]'}>
+                                {wasCorrect ? '• Correct' : '• Review'}
+                              </span>
+                            </p>
+                            <p className="mt-1 text-xs leading-relaxed text-[#969BA7]">
+                              {wasCorrect ? card.rightMsg : card.wrongMsg}
+                            </p>
+                          </article>
+                        );
+                      })}
+                  </div>
+                </section>
                 {blitzWarning && <p role="status" className="text-xs text-[#FF5364]">{blitzWarning}</p>}
               </div>
             ) : (
@@ -1122,9 +1444,9 @@ export default function HomePage() {
                         {course.scope}
                       </span>
                     </div>
-                    {course.isFree ? (
+                    {course.topicCount > 0 ? (
                       <span className="text-xs font-semibold text-[#B6FF55] bg-[#B6FF55]/10 border border-[#B6FF55]/30 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0">
-                        <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} /> Free Preview
+                        <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} /> Free Preview Inside
                       </span>
                     ) : (
                       <span className="text-xs font-medium text-[#969BA7] bg-[#1D2028] px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0">
@@ -1135,7 +1457,9 @@ export default function HomePage() {
                   <h3 className="font-heading font-bold text-base text-[#F5F5F7] mb-1 text-pretty">{course.title}</h3>
                   <p className="text-sm text-[#969BA7] mb-3 leading-relaxed">{course.description}</p>
                   <div className="flex items-center justify-between text-sm pt-2.5 border-t border-[#262B36]">
-                    <span className="text-[#969BA7]">{course.meta}</span>
+                    <span className="text-[#969BA7]">
+                      <span className="tabular-nums">{course.topicCount}</span> Topics • Quizzes
+                    </span>
                     <button
                       type="button"
                       onClick={() => !course.isFree && setActiveTab('pass')}
@@ -1164,6 +1488,28 @@ export default function HomePage() {
                 Unlocks all {selectedSchool.short} &amp; National courses, unlimited Campus Yard chat, and Assignment Photo Rescue.
               </p>
             </div>
+
+            <section className="rounded-2xl border border-[#262B36] bg-[#14161B] p-4">
+              <h3 className="font-heading text-sm font-bold text-[#F5F5F7]">
+                Why ₦2,500 saves you ₦10,000+ this semester
+              </h3>
+              <ul className="mt-3 space-y-2.5">
+                {[
+                  'Unlimited AI Assignment Photo Rescue',
+                  'All Department & National Course Notes + 60s Gists',
+                  'Audio Listen Mode for Commutes & Night Study',
+                  'Unlimited Campus Yard Replies & Founding Crown',
+                ].map((benefit) => (
+                  <li key={benefit} className="flex items-start gap-2 text-xs leading-relaxed text-[#C4C8D1]">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#00D6C9]" strokeWidth={2} />
+                    {benefit}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 border-t border-[#262B36] pt-3 text-xs text-[#969BA7]">
+                Cheaper than a single departmental handout (₦3,500+)
+              </p>
+            </section>
 
             <div className="p-4 bg-[#14161B] border border-[#262B36] rounded-2xl shadow-sm space-y-2">
               <div className="flex items-center justify-between">
