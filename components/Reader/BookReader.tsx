@@ -195,7 +195,7 @@ function BodyContent({
               dark ? 'border-[#262B36] bg-[#14161B]' : 'border-slate-200 bg-white/80'
             }`}
           >
-            <div className="max-h-[420px] overflow-hidden [&_svg]:mx-auto [&_svg]:max-h-[400px] [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: svg }} />
+            <div className="w-full overflow-hidden [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-h-[280px] [&_svg]:w-full [&_svg]:max-w-full [&_svg]:object-contain" dangerouslySetInnerHTML={{ __html: svg }} />
             <span className={`mt-2 inline-flex items-center gap-1.5 text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
               <Maximize2 className="h-3.5 w-3.5" strokeWidth={2} /> Tap to zoom
             </span>
@@ -320,10 +320,12 @@ export default function BookReader({ topicId, onBack }: BookReaderProps) {
   const [diagramZoom, setDiagramZoom] = useState(1);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [speechRate, setSpeechRate] = useState(1);
+  const [naturalPacing, setNaturalPacing] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [flipDirection, setFlipDirection] = useState<'next' | 'previous'>('next');
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const pinchStart = useRef<{ distance: number; zoom: number } | null>(null);
   const speechRef = useRef<SpeechEngine | null>(null);
   const pages = useMemo(() => (topic ? paginateTopic(topic) : []), [topic]);
   const page = pages[pageIndex];
@@ -440,6 +442,16 @@ export default function BookReader({ topicId, onBack }: BookReaderProps) {
     if (page.type === 'sources') return `Sources. ${(page.sources ?? []).join('. ')}`;
     return '';
   }, [page]);
+  const flashcardText = useMemo(() => {
+    if (page?.type !== 'body') return '';
+    const lines = (page.content ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !/^CHECK:/i.test(line) && !/^#{1,6}\s/.test(line) && !/^```/.test(line));
+    const takeaway = lines.find((line) => /^(?:in simple words|in a nutshell|answer|rule|pattern):/i.test(line))
+      ?? lines.find((line) => !/^[-*]\s/.test(line));
+    return (takeaway ?? '').replace(/^(?:in simple words|in a nutshell|answer|rule|pattern):\s*/i, '').replace(/[*#`]/g, '').slice(0, 180);
+  }, [page]);
 
   const playPage = () => {
     if (!speechRef.current) {
@@ -447,6 +459,7 @@ export default function BookReader({ topicId, onBack }: BookReaderProps) {
       return;
     }
     speechRef.current.setRate(speechRate);
+    speechRef.current.setNaturalPacing(naturalPacing);
     setError('');
     setIsSpeaking(true);
     setIsPaused(false);
@@ -599,7 +612,20 @@ export default function BookReader({ topicId, onBack }: BookReaderProps) {
               <span className={`h-6 w-1 shrink-0 rounded-full ${isDarkReader ? 'bg-[#00D6C9]' : 'bg-[#2563EB]'}`} />
               {page.title}
             </h1>
-            <BodyContent content={page.content ?? ''} dark={isDarkReader} onZoomSvg={setZoomedSvg} />
+            <BodyContent
+              content={page.content ?? ''}
+              dark={isDarkReader}
+              onZoomSvg={(svg) => {
+                setDiagramZoom(1);
+                setZoomedSvg(svg);
+              }}
+            />
+            {flashcardText && (
+              <aside className={`mt-8 rounded-2xl border p-4 ${isDarkReader ? 'border-[#193842] bg-[#0D1E24]' : 'border-blue-200/80 bg-blue-50'}`}>
+                <p className={`text-xs font-bold uppercase tracking-widest ${isDarkReader ? 'text-[#00D6C9]' : 'text-[#2563EB]'}`}>Quick Study Flashcard</p>
+                <p className={`mt-2 text-[16px] leading-[1.75] ${isDarkReader ? 'text-slate-200' : 'text-slate-700'}`}>{flashcardText}</p>
+              </aside>
+            )}
           </div>
         )}
 
@@ -683,6 +709,19 @@ export default function BookReader({ topicId, onBack }: BookReaderProps) {
           <select id="reader-speed" value={speechRate} onChange={(event) => { const rate = Number(event.target.value); setSpeechRate(rate); speechRef.current?.setRate(rate); }} className="max-w-[52px] rounded-full border-0 bg-transparent px-1 py-1 text-[10px] text-white focus:outline-none">
             {[1, 1.2, 1.5].map((rate) => <option key={rate} value={rate} className="bg-[#111318]">{rate.toFixed(1)}x</option>)}
           </select>
+          <button
+            type="button"
+            onClick={() => {
+              const enabled = !naturalPacing;
+              setNaturalPacing(enabled);
+              speechRef.current?.setNaturalPacing(enabled);
+            }}
+            aria-pressed={naturalPacing}
+            aria-label="Toggle natural narration pacing"
+            className={`rounded-full px-2 py-1 text-[10px] font-semibold ${naturalPacing ? 'bg-[#00D6C9]/20 text-[#00D6C9]' : 'text-slate-400'}`}
+          >
+            Natural
+          </button>
           {isSpeaking && (
             <button type="button" onClick={stopSpeech} aria-label="Stop Listen Mode" className="flex h-8 w-8 items-center justify-center rounded-full text-slate-300">
               <Square className="h-4 w-4" strokeWidth={2} />
@@ -737,7 +776,29 @@ export default function BookReader({ topicId, onBack }: BookReaderProps) {
       )}
 
       {zoomedSvg && (
-        <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${isDarkReader ? 'bg-[#0A0D12]' : 'bg-[#FAF7F0]'}`} role="dialog" aria-modal="true" aria-label="Illustrated diagram zoom">
+        <div
+          className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${isDarkReader ? 'bg-[#0A0D12]' : 'bg-[#FAF7F0]'}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Illustrated diagram zoom"
+          onTouchStart={(event) => {
+            if (event.touches.length === 2) {
+              const dx = event.touches[0].clientX - event.touches[1].clientX;
+              const dy = event.touches[0].clientY - event.touches[1].clientY;
+              pinchStart.current = { distance: Math.hypot(dx, dy), zoom: diagramZoom };
+            }
+          }}
+          onTouchMove={(event) => {
+            if (event.touches.length !== 2 || !pinchStart.current) return;
+            const dx = event.touches[0].clientX - event.touches[1].clientX;
+            const dy = event.touches[0].clientY - event.touches[1].clientY;
+            const distance = Math.hypot(dx, dy);
+            setDiagramZoom(Math.min(3, Math.max(1, pinchStart.current.zoom * distance / pinchStart.current.distance)));
+          }}
+          onTouchEnd={() => {
+            pinchStart.current = null;
+          }}
+        >
           <button type="button" onClick={() => setZoomedSvg(null)} aria-label="Close diagram zoom" className={`absolute right-4 top-4 rounded-full p-3 ${isDarkReader ? 'bg-[#14161B] text-white' : 'bg-white text-slate-800 shadow'}`}>
             <X className="h-5 w-5" strokeWidth={2} />
           </button>
@@ -750,8 +811,8 @@ export default function BookReader({ topicId, onBack }: BookReaderProps) {
             </button>
           </div>
           <div className={`max-h-full w-full max-w-5xl overflow-auto rounded-2xl border p-4 ${isDarkReader ? 'border-[#262B36] bg-[#14161B]' : 'border-slate-200 bg-white'}`}>
-            <div className="origin-top-left transition-transform" style={{ transform: `scale(${diagramZoom})` }}>
-              <div className="[&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-h-[85vh] [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: zoomedSvg }} />
+            <div className="origin-top-left touch-pan-x touch-pan-y transition-transform" style={{ transform: `scale(${diagramZoom})` }}>
+              <div className="w-full [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-h-[85vh] [&_svg]:w-full [&_svg]:max-w-full [&_svg]:object-contain" dangerouslySetInnerHTML={{ __html: zoomedSvg }} />
             </div>
           </div>
         </div>

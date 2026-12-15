@@ -1,6 +1,7 @@
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useAppTheme } from '@/components/ThemeProvider';
 import {
   BookOpen,
   Sparkles,
@@ -29,6 +30,8 @@ import {
   Clock,
   Heart,
   MessageCircle,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 type TabView = 'home' | 'yard' | 'blitz' | 'courses' | 'pass';
@@ -369,9 +372,8 @@ function YardPost({
         >
           <Heart
             className={`h-4 w-4 transition-transform duration-200 ${
-              poppedLikeId === message.id ? 'scale-125 text-rose-500 fill-rose-500' : ''
-            }`}
-            fill={message.hasLiked || poppedLikeId === message.id ? 'currentColor' : 'none'}
+              poppedLikeId === message.id ? 'scale-125' : ''
+            } ${message.hasLiked ? 'fill-rose-500 text-rose-500' : 'fill-none text-slate-400'}`}
             strokeWidth={2}
           />
           {message.likes}
@@ -431,6 +433,7 @@ function YardPost({
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<TabView>('home');
+  const { isDarkMode, setIsDarkMode } = useAppTheme();
   const [selectedSchool, setSelectedSchool] = useState<School>(SCHOOLS[0]);
   const [schools, setSchools] = useState<School[]>(SCHOOLS);
   const [showSchoolModal, setShowSchoolModal] = useState(false);
@@ -482,6 +485,46 @@ export default function HomePage() {
   // Assignment Coach Demo
   const [coachText, setCoachText] = useState('');
   const [coachAnswer, setCoachAnswer] = useState('');
+  const [coachSubmitting, setCoachSubmitting] = useState(false);
+  const [coachImage, setCoachImage] = useState<File | null>(null);
+  const [coachImageUrl, setCoachImageUrl] = useState('');
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!coachImage) {
+      setCoachImageUrl('');
+      return;
+    }
+    const objectUrl = URL.createObjectURL(coachImage);
+    setCoachImageUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [coachImage]);
+
+  const handleCoachSubmit = async () => {
+    if (!coachText.trim() && !coachImage) {
+      setCoachAnswer('Enter a question or attach an assignment image first.');
+      return;
+    }
+
+    setCoachSubmitting(true);
+    setCoachAnswer('');
+    try {
+      const formData = new FormData();
+      formData.set('question', coachText);
+      if (coachImage) formData.set('image', coachImage);
+      const response = await fetch('/api/assignment', { method: 'POST', body: formData });
+      const result = (await response.json()) as { answer?: string; error?: string };
+      if (!response.ok || !result.answer) {
+        throw new Error(result.error ?? 'Assignment Coach is temporarily unavailable.');
+      }
+      setCoachAnswer(result.answer);
+    } catch (error) {
+      setCoachAnswer(error instanceof Error ? error.message : 'Assignment Coach is temporarily unavailable.');
+    } finally {
+      setCoachSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setCountdownNow(Date.now()), 30_000);
@@ -936,7 +979,7 @@ export default function HomePage() {
   )}m`;
 
   return (
-    <div className="min-h-screen bg-obsidian pb-24 text-[#F5F5F7]">
+    <div data-theme={isDarkMode ? 'dark' : 'light'} className="min-h-screen bg-obsidian pb-24 text-[#F5F5F7]">
       {/* 1. Sticky Top Header */}
       <header className="sticky top-0 z-30 bg-obsidian/90 backdrop-blur-md border-b border-[#232732] px-3.5 py-2.5 flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -962,6 +1005,14 @@ export default function HomePage() {
             <Flame className="w-3.5 h-3.5" strokeWidth={2} />
             <span>{streakDays}d</span>
           </div>
+          <button
+            type="button"
+            onClick={() => setIsDarkMode((current) => !current)}
+            aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#262B36] bg-[#14161B] text-[#F5F5F7]"
+          >
+            {isDarkMode ? <Sun className="h-4 w-4" strokeWidth={2} /> : <Moon className="h-4 w-4" strokeWidth={2} />}
+          </button>
           <button
             onClick={() => setActiveTab('pass')}
             className="px-3 py-1.5 bg-[#F5F5F7] text-[#090A0D] text-xs font-semibold rounded-lg"
@@ -1725,7 +1776,7 @@ export default function HomePage() {
               </button>
             </div>
             <p className="text-xs text-[#969BA7]">
-              Type your assignment question (or snap a photo once live) to get the exact points lecturers want:
+              Type your assignment question or attach a clear photo of the problem for a step-by-step explanation:
             </p>
             <textarea
               aria-label="Assignment question"
@@ -1735,15 +1786,44 @@ export default function HomePage() {
               rows={3}
               className="w-full p-2.5 bg-[#1D2028] border border-[#2E3442] rounded-xl text-xs text-[#F5F5F7] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#00D6C9]"
             />
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => cameraInputRef.current?.click()} className="rounded-xl border border-[#2E3442] bg-[#1D2028] px-3 py-2.5 text-xs font-semibold text-[#F5F5F7]">
+                <Camera className="mr-1.5 inline h-4 w-4" strokeWidth={2} /> Take Photo
+              </button>
+              <button type="button" onClick={() => uploadInputRef.current?.click()} className="rounded-xl border border-[#2E3442] bg-[#1D2028] px-3 py-2.5 text-xs font-semibold text-[#F5F5F7]">
+                <BookOpen className="mr-1.5 inline h-4 w-4" strokeWidth={2} /> Upload Image
+              </button>
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                aria-label="Take assignment photo"
+                onChange={(event) => setCoachImage(event.target.files?.[0] ?? null)}
+              />
+              <input
+                ref={uploadInputRef}
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                aria-label="Upload assignment image"
+                onChange={(event) => setCoachImage(event.target.files?.[0] ?? null)}
+              />
+            </div>
+            {coachImageUrl && coachImage && (
+              <div className="rounded-xl border border-[#2E3442] bg-[#1D2028] p-2">
+                <img src={coachImageUrl} alt={`Assignment image: ${coachImage.name}`} className="max-h-48 w-full rounded-lg object-contain" />
+                <p className="mt-1 truncate text-[11px] text-[#969BA7]">{coachImage.name}</p>
+              </div>
+            )}
             <button
-              onClick={() =>
-                setCoachAnswer(
-                  'Key Points Lecturers Expect: 1) Active = health workers actively search for cases (accurate, costly). 2) Passive = clinics send routine reports (cheap, risks underreporting). Give 1 Nigerian Lassa fever example for full marks!'
-                )
-              }
+              type="button"
+              onClick={handleCoachSubmit}
+              disabled={coachSubmitting}
               className="w-full py-2.5 bg-gradient-to-r from-[#0D9488] to-[#2563EB] text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2"
             >
-              <Zap className="w-4 h-4" strokeWidth={2} /> Break It Down Fast
+              <Zap className="w-4 h-4" strokeWidth={2} /> {coachSubmitting ? 'Working…' : 'Break It Down Fast'}
             </button>
 
             {coachAnswer && (

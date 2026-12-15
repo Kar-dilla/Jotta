@@ -16,3 +16,56 @@ body {
 .font-heading {
   font-family: 'Poppins', 'Inter', sans-serif;
 }
+
+[data-theme='light'] {
+  background-color: #F4F7F6;
+  color: #1E293B;
+}
+
+[data-theme='light'] .bg-obsidian,
+[data-theme='light'] [class~='bg-obsidian/90'] {
+  background-color: #F4F7F6;
+}
+
+[data-theme='light'] [class~='bg-[#14161B]'],
+[data-theme='light'] [class~='bg-[#14161B]/90'] {
+  background-color: #FFFFFF;
+}
+
+[data-theme='light'] [class~='bg-[#1D2028]'],
+[data-theme='light'] [class~='bg-elevated'] {
+  background-color: #EEF2F3;
+}
+
+[data-theme='light'] [class~='text-[#F5F5F7]'],
+[data-theme='light'] [class~='text-[#F1F5F9]'] {
+  color: #1E293B;
+}
+
+[data-theme='light'] [class~='text-[#C4C8D1]'],
+[data-theme='light'] [class~='text-[#969BA7]'],
+[data-theme='light'] [class~='text-[#6B7280]'] {
+  color: #526174;
+}
+
+[data-theme='light'] [class~='border-[#262B36]'],
+[data-theme='light'] [class~='border-[#232732]'],
+[data-theme='light'] [class~='border-[#2E3442]'] {
+  border-color: #D7DEE3;
+}
+
+[data-theme='light'] [class~='hover:bg-[#1D2028]']:hover {
+  background-color: #E8EEF1;
+}
+
+[data-theme='light'] [class~='bg-[#F5F5F7]'] {
+  background-color: #1E293B;
+}
+
+[data-theme='light'] [class~='text-[#090A0D]'] {
+  color: #FFFFFF;
+}
+
+[data-theme='light'] [class~='bg-[#090A0D]'] {
+  background-color: #F4F7F6;
+}

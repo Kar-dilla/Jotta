@@ -9,6 +9,7 @@ export interface SpeechEngine {
   resume(): void;
   stop(): void;
   setRate(rate: number): void;
+  setNaturalPacing(enabled: boolean): void;
 }
 
 export function prepareTextForSpeech(value: string): string {
@@ -30,8 +31,10 @@ export function prepareTextForSpeech(value: string): string {
     .trim();
 }
 
-function splitIntoChunks(value: string): string[] {
-  const sentences = value.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [value];
+function splitIntoChunks(value: string, naturalPacing: boolean): string[] {
+  const sentences = value.match(
+    naturalPacing ? /[^,;.!?]+[,;.!?]?/g : /[^.!?]+[.!?]+|[^.!?]+$/g
+  ) ?? [value];
   const chunks: string[] = [];
   let current = '';
 
@@ -75,6 +78,8 @@ export function initSpeechEngine(): SpeechEngine | null {
   let rate = 1;
   let activeUtterance: SpeechSynthesisUtterance | null = null;
   let playbackToken = 0;
+  let naturalPacing = false;
+  let pauseTimer: ReturnType<typeof setTimeout> | null = null;
 
   const chooseVoice = (): SpeechSynthesisVoice | null => {
     const voices = synthesis.getVoices();
@@ -89,7 +94,8 @@ export function initSpeechEngine(): SpeechEngine | null {
     speak(text, callbacks = {}) {
       const currentToken = ++playbackToken;
       synthesis.cancel();
-      const chunks = splitIntoChunks(prepareTextForSpeech(text));
+      if (pauseTimer) clearTimeout(pauseTimer);
+      const chunks = splitIntoChunks(prepareTextForSpeech(text), naturalPacing);
       if (!chunks.length) {
         callbacks.onEnd?.();
         return;
@@ -107,10 +113,23 @@ export function initSpeechEngine(): SpeechEngine | null {
         const voice = chooseVoice();
         if (voice) utterance.voice = voice;
         utterance.rate = rate;
+        utterance.pitch = Math.max(0.9, Math.min(1.1, 1 + (rate - 1) * 0.1));
         utterance.onend = () => {
           if (currentToken !== playbackToken) return;
+          const ending = chunks[index].trimEnd().slice(-1);
           index += 1;
-          speakNext();
+          const delay = naturalPacing
+            ? ending === ',' || ending === ';' || ending === ':'
+              ? 150
+              : ending === '.' || ending === '!' || ending === '?'
+                ? 320
+                : 0
+            : 0;
+          if (delay) {
+            pauseTimer = setTimeout(speakNext, delay);
+          } else {
+            speakNext();
+          }
         };
         utterance.onerror = (event) => {
           if (currentToken !== playbackToken) return;
@@ -132,11 +151,16 @@ export function initSpeechEngine(): SpeechEngine | null {
     stop() {
       playbackToken += 1;
       synthesis.cancel();
+      if (pauseTimer) clearTimeout(pauseTimer);
+      pauseTimer = null;
       activeUtterance = null;
     },
     setRate(value) {
       rate = Math.min(1.5, Math.max(0.8, value));
       if (activeUtterance) activeUtterance.rate = rate;
+    },
+    setNaturalPacing(enabled) {
+      naturalPacing = enabled;
     },
   };
 }
