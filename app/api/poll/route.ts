@@ -73,17 +73,27 @@ export async function POST(req: Request) {
       update: { optionIndex },
     });
 
+    const updatedPoll = await db.campusPoll.findUnique({ where: { id: pollId } });
+    const updatedOptions = updatedPoll ? getPollOptions(updatedPoll.options) : null;
+    if (!updatedPoll || !updatedOptions) {
+      return NextResponse.json({ error: 'Poll unavailable.' }, { status: 404 });
+    }
+
     const realVotes = await db.pollVote.groupBy({
       by: ['optionIndex'],
       where: { pollId },
       _count: { optionIndex: true },
     });
-    const voteCounts = options.map((option, idx) => {
+    const optionsWithVotes = updatedOptions.map((option, idx) => {
       const extra = realVotes.find((vote) => vote.optionIndex === idx)?._count.optionIndex ?? 0;
-      return (option.baseVotes ?? 0) + extra;
+      return { label: option.label, votes: (option.baseVotes ?? 0) + extra };
     });
 
-    const res = NextResponse.json({ success: true, votes: voteCounts });
+    const res = NextResponse.json({
+      success: true,
+      userVote: optionIndex,
+      options: optionsWithVotes,
+    });
     if (shouldSetCookie) {
       res.cookies.set('jotta_voter', voterKey, {
         httpOnly: true,

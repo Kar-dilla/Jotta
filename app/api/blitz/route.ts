@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
+import { getJottaDayKey } from '@/lib/jottaDay';
 
 export const dynamic = 'force-dynamic';
 
-const MAX_TRACKED_CARDS = 60;
+interface BlitzCookieState {
+  dayKey: string;
+  playedIds: string[];
+  correctIds: string[];
+}
 
 export async function POST(req: Request) {
   try {
@@ -30,29 +35,47 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Card not found' }, { status: 404 });
     }
 
+    const dayKey = getJottaDayKey();
     const cookieStore = cookies();
-    const playedCookie = cookieStore.get('jotta_blitz_played')?.value;
-    let playedCardIds: string[] = [];
-    if (playedCookie) {
+    let state: BlitzCookieState = { dayKey, playedIds: [], correctIds: [] };
+    const existingCookie = cookieStore.get('jotta_blitz')?.value;
+    if (existingCookie) {
       try {
-        const parsed: unknown = JSON.parse(playedCookie);
-        if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === 'string')) {
-          return NextResponse.json({ error: 'Invalid played-card cookie.' }, { status: 400 });
+        const parsed: unknown = JSON.parse(existingCookie);
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          'dayKey' in parsed &&
+          parsed.dayKey === dayKey &&
+          'playedIds' in parsed &&
+          Array.isArray(parsed.playedIds) &&
+          parsed.playedIds.every((id) => typeof id === 'string')
+        ) {
+          const correctIds =
+            'correctIds' in parsed &&
+            Array.isArray(parsed.correctIds) &&
+            parsed.correctIds.every((id) => typeof id === 'string')
+              ? parsed.correctIds
+              : [];
+          state = {
+            dayKey,
+            playedIds: parsed.playedIds,
+            correctIds,
+          };
         }
-        playedCardIds = parsed;
       } catch {
-        return NextResponse.json({ error: 'Invalid played-card cookie.' }, { status: 400 });
+        // Ignore malformed cookie data and start a fresh daily state.
       }
-    }
-
-    const alreadyPlayed = playedCardIds.includes(cardId);
-    if (!alreadyPlayed && playedCardIds.length >= MAX_TRACKED_CARDS) {
-      return NextResponse.json({ error: 'Play limit reached for this browser.' }, { status: 429 });
     }
 
     const isCorrect = pickedFact === card.isFact;
     let pointsAwarded = 0;
+    const alreadyPlayed = state.playedIds.includes(cardId);
+    if (!alreadyPlayed) {
+      state.playedIds.push(cardId);
+    }
     if (!alreadyPlayed && isCorrect) {
+      state.correctIds.push(cardId);
       const schoolUpdate = await db.school.updateMany({
         where: { shortName: schoolShort, isActive: true },
         data: { points: { increment: 15 } },
@@ -60,21 +83,21 @@ export async function POST(req: Request) {
       if (schoolUpdate.count > 0) pointsAwarded = 15;
     }
 
-    const playedIds = alreadyPlayed ? playedCardIds : [...playedCardIds, cardId];
     const res = NextResponse.json({
       correct: isCorrect,
       msg: isCorrect ? card.rightMsg : card.wrongMsg,
       pointsAwarded,
+      alreadyPlayed,
+      playedIds: state.playedIds,
+      correctIds: state.correctIds,
     });
-    if (!alreadyPlayed) {
-      res.cookies.set('jotta_blitz_played', JSON.stringify(playedIds), {
-        httpOnly: true,
-        sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 30,
-        secure: process.env.NODE_ENV === 'production',
-        path: '/',
-      });
-    }
+    res.cookies.set('jotta_blitz', JSON.stringify(state), {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 2,
+      secure: process.env.NODE_ENV === 'production',
+    });
     return res;
   } catch (error) {
     console.error('Blitz error:', error);

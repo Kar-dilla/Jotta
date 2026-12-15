@@ -115,6 +115,7 @@ interface PollData {
   id: string;
   question: string;
   options: PollOption[];
+  userVote: number | null;
 }
 
 interface BootstrapData {
@@ -137,7 +138,9 @@ interface BootstrapData {
     createdAt: string;
   }>;
   blitzCards: BlitzCard[];
-  poll: { id: string; question: string; options: PollOption[] } | null;
+  poll: { id: string; question: string; options: PollOption[]; userVote: number | null } | null;
+  blitzState: { playedIds: string[]; correctIds: string[] };
+  nextResetIso: string;
   foundingSeatsLeft: number;
 }
 
@@ -149,6 +152,7 @@ const DEFAULT_POLL: PollData = {
     { label: 'Small small, 1 topic a day', votes: 24 },
     { label: 'I don finish the syllabus 📚', votes: 8 },
   ],
+  userVote: null,
 };
 
 const COURSES: Course[] = [
@@ -261,6 +265,12 @@ export default function HomePage() {
   const [blitzIdx, setBlitzIdx] = useState(0);
   const [blitzResult, setBlitzResult] = useState<{ correct: boolean; msg: string } | null>(null);
   const [blitzCards, setBlitzCards] = useState<BlitzCard[]>(INITIAL_BLITZ_CARDS);
+  const [playedIds, setPlayedIds] = useState<string[]>([]);
+  const [correctIds, setCorrectIds] = useState<string[]>([]);
+  const [blitzCompleted, setBlitzCompleted] = useState(false);
+  const [nextResetIso, setNextResetIso] = useState('');
+  const [countdownNow, setCountdownNow] = useState(() => Date.now());
+  const [copiedResult, setCopiedResult] = useState(false);
   const [blitzWarning, setBlitzWarning] = useState('');
   const [blitzSubmitting, setBlitzSubmitting] = useState(false);
 
@@ -280,6 +290,23 @@ export default function HomePage() {
   // Assignment Coach Demo
   const [coachText, setCoachText] = useState('');
   const [coachAnswer, setCoachAnswer] = useState('');
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCountdownNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!nextResetIso) return;
+    const resetTimestamp = Date.parse(nextResetIso);
+    if (!Number.isFinite(resetTimestamp)) return;
+
+    const timer = window.setTimeout(
+      () => window.location.reload(),
+      Math.max(0, resetTimestamp - Date.now() + 1000)
+    );
+    return () => window.clearTimeout(timer);
+  }, [nextResetIso]);
 
   useEffect(() => {
     let active = true;
@@ -329,10 +356,25 @@ export default function HomePage() {
           }))
         );
         if (data.blitzCards.length > 0) {
+          const validCardIds = new Set(data.blitzCards.map((card) => card.id));
+          const restoredPlayedIds = Array.from(
+            new Set(data.blitzState.playedIds.filter((id) => validCardIds.has(id)))
+          );
+          const restoredCorrectIds = Array.from(
+            new Set(data.blitzState.correctIds.filter((id) => restoredPlayedIds.includes(id)))
+          );
           setBlitzCards(data.blitzCards);
-          setBlitzIdx(0);
+          setPlayedIds(restoredPlayedIds);
+          setCorrectIds(restoredCorrectIds);
+          setBlitzIdx(data.blitzCards.findIndex((card) => !restoredPlayedIds.includes(card.id)));
+          setBlitzCompleted(restoredPlayedIds.length >= data.blitzCards.length);
         }
-        setPoll(data.poll ?? DEFAULT_POLL);
+        const restoredPoll = data.poll
+          ? { ...data.poll, userVote: data.poll.userVote }
+          : DEFAULT_POLL;
+        setPoll(restoredPoll);
+        setPollChoice(restoredPoll.userVote);
+        setNextResetIso(data.nextResetIso);
         setFoundingSeatsLeft(data.foundingSeatsLeft);
         setBootstrapWarning('');
       } catch (error) {
@@ -362,21 +404,25 @@ export default function HomePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pollId: poll.id, optionIndex: idx }),
       });
-      const result = (await response.json()) as { votes?: number[]; error?: string };
-      if (!response.ok || !result.votes) throw new Error(result.error ?? 'Vote failed.');
+      const result = (await response.json()) as {
+        options?: PollOption[];
+        userVote?: number;
+        error?: string;
+      };
+      if (!response.ok || !result.options || typeof result.userVote !== 'number') {
+        throw new Error(result.error ?? 'Vote failed.');
+      }
 
       setPoll((current) => ({
         ...current,
-        options: current.options.map((option, index) => ({
-          ...option,
-          votes: result.votes?.[index] ?? option.votes,
-        })),
+        options: result.options ?? current.options,
+        userVote: result.userVote ?? null,
       }));
       if (pollChoice === null) {
         setShieldPercent((p) => Math.min(100, p + 6));
         setUserPoints((pts) => pts + 5);
       }
-      setPollChoice(idx);
+      setPollChoice(result.userVote);
     } catch (error) {
       console.error('Could not submit poll vote:', error);
       setPollWarning(error instanceof Error ? error.message : 'Vote failed.');
@@ -405,6 +451,9 @@ export default function HomePage() {
         correct?: boolean;
         msg?: string;
         pointsAwarded?: number;
+        alreadyPlayed?: boolean;
+        playedIds?: string[];
+        correctIds?: string[];
         error?: string;
       };
       if (!response.ok || typeof result.correct !== 'boolean' || typeof result.msg !== 'string') {
@@ -412,6 +461,10 @@ export default function HomePage() {
       }
 
       const pointsAwarded = result.pointsAwarded ?? 0;
+      const updatedPlayedIds = result.playedIds ?? [...playedIds, card.id];
+      const updatedCorrectIds = result.correctIds ?? correctIds;
+      setPlayedIds(updatedPlayedIds);
+      setCorrectIds(updatedCorrectIds);
       setBlitzResult({ correct: result.correct, msg: result.msg });
       if (pointsAwarded > 0) {
         setShieldPercent((p) => Math.min(100, p + 12));
@@ -438,9 +491,30 @@ export default function HomePage() {
   };
 
   const nextBlitzCard = () => {
+    const nextIndex = blitzCards.findIndex((card) => !playedIds.includes(card.id));
+    if (nextIndex === -1) {
+      setBlitzCompleted(true);
+      setBlitzResult(null);
+      return;
+    }
     setBlitzResult(null);
     setBlitzWarning('');
-    setBlitzIdx((i) => (i + 1) % blitzCards.length);
+    setBlitzIdx(nextIndex);
+  };
+
+  const copyBlitzResult = async () => {
+    const scorePattern = blitzCards
+      .map((card) => (correctIds.includes(card.id) ? '🟩' : '🟥'))
+      .join('');
+    const shareText = `Jotta Fact or Cap 🔥\nScore: ${correctIds.length}/${blitzCards.length} • ${scorePattern}\nPlay at jotta-omega.vercel.app`;
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setCopiedResult(true);
+      window.setTimeout(() => setCopiedResult(false), 2000);
+    } catch (error) {
+      console.error('Could not copy blitz result:', error);
+      setBlitzWarning('Could not copy the result. Please try again.');
+    }
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
@@ -525,6 +599,13 @@ export default function HomePage() {
       (!normalizedQuery ||
         `${c.code} ${c.title} ${c.description}`.toLowerCase().includes(normalizedQuery))
   );
+  const resetTimestamp = Date.parse(nextResetIso);
+  const millisecondsToReset = Number.isFinite(resetTimestamp)
+    ? Math.max(0, resetTimestamp - countdownNow)
+    : 0;
+  const resetCountdown = `${Math.floor(millisecondsToReset / 3_600_000)}h ${Math.floor(
+    (millisecondsToReset % 3_600_000) / 60_000
+  )}m`;
 
   return (
     <div className="min-h-screen bg-[#F4F7F6] pb-24">
@@ -606,8 +687,14 @@ export default function HomePage() {
                   <span className="p-1.5 bg-amber-400/20 text-amber-400 rounded-lg">
                     <Zap className="w-4 h-4 fill-amber-400" />
                   </span>
-                  <span className="text-xs font-bold bg-white/10 px-2 py-0.5 rounded text-teal-200">
-                    8 AM WAT
+                  <span
+                  className={`text-xs font-bold px-2 py-0.5 rounded ${
+                    blitzCompleted
+                      ? 'bg-emerald-400/20 text-emerald-200'
+                      : 'bg-white/10 text-teal-200'
+                  }`}
+                  >
+                  {blitzCompleted ? '✓ Done Today' : '8 AM WAT'}
                   </span>
                 </div>
                 <h3 className="font-extrabold text-sm leading-snug mb-1">Fact or Cap?</h3>
@@ -853,61 +940,91 @@ export default function HomePage() {
         {/* ================= FACT OR CAP BLITZ TAB ================= */}
         {activeTab === 'blitz' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-extrabold text-slate-900">⚡ Fact or Cap?</h2>
-                <p className="text-xs text-slate-500">Tap fast to earn points for {selectedSchool.short}</p>
-              </div>
-              <span className="text-xs font-bold text-[#167C78] bg-[#EFFAF8] px-2.5 py-1 rounded-lg">
-                Card {blitzIdx + 1} / {blitzCards.length}
-              </span>
-            </div>
-
-            <div className="p-6 bg-gradient-to-br from-slate-900 to-[#0F3D3E] text-white rounded-3xl shadow-xl space-y-5">
-              <span className="inline-block text-xs font-bold uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-md text-teal-200">
-                {blitzCards[blitzIdx].tag}
-              </span>
-
-              <p className="text-lg font-bold leading-relaxed">
-                &ldquo;{blitzCards[blitzIdx].statement}&rdquo;
-              </p>
-
-              {!blitzResult ? (
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                  <button
-                    onClick={() => handleBlitzAnswer(true)}
-                    disabled={blitzSubmitting}
-                    className="py-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-2xl text-sm active:scale-95 transition-all"
-                  >
-                    ✅ FACT
-                  </button>
-                  <button
-                    onClick={() => handleBlitzAnswer(false)}
-                    disabled={blitzSubmitting}
-                    className="py-3.5 bg-rose-500 hover:bg-rose-400 text-white font-black rounded-2xl text-sm active:scale-95 transition-all"
-                  >
-                    🧢 CAP
-                  </button>
-                </div>
-              ) : (
-                <div
-                  className={`p-4 rounded-2xl border space-y-3 ${
-                    blitzResult.correct
-                      ? 'bg-emerald-500/20 border-emerald-400/50'
-                      : 'bg-rose-500/20 border-rose-400/50'
-                  }`}
+            {blitzCompleted ? (
+              <div className="p-6 bg-gradient-to-br from-slate-900 to-[#0F3D3E] text-white rounded-3xl shadow-xl space-y-4 text-center">
+                <span className="inline-flex items-center rounded-full bg-emerald-400/20 px-3 py-1 text-xs font-bold text-emerald-200">
+                  Completed
+                </span>
+                <h2 className="text-xl font-extrabold">Done for the day! 🔥</h2>
+                <p className="text-sm font-bold">
+                  {correctIds.length} / {blitzCards.length} Correct
+                </p>
+                <p className="text-xs text-slate-300">
+                  Come back tomorrow at 8:00 AM WAT for fresh questions
+                </p>
+                <p className="text-lg font-black text-teal-200" aria-live="polite">
+                  {resetCountdown}
+                </p>
+                <button
+                  type="button"
+                  onClick={copyBlitzResult}
+                  className="w-full py-3 bg-white text-slate-900 font-extrabold text-sm rounded-xl"
                 >
-                  <p className="text-sm font-bold">{blitzResult.msg}</p>
-                  <button
-                    onClick={nextBlitzCard}
-                    className="w-full py-2.5 bg-white text-slate-900 font-extrabold text-xs rounded-xl"
-                  >
-                    Next Card →
-                  </button>
+                  {copiedResult ? 'Copied!' : 'Copy Result for WhatsApp'}
+                </button>
+                {blitzWarning && <p role="status" className="text-xs text-amber-200">{blitzWarning}</p>}
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-extrabold text-slate-900">⚡ Fact or Cap?</h2>
+                    <p className="text-xs text-slate-500">Tap fast to earn points for {selectedSchool.short}</p>
+                  </div>
+                  <span className="text-xs font-bold text-[#167C78] bg-[#EFFAF8] px-2.5 py-1 rounded-lg">
+                    Card {blitzIdx + 1} / {blitzCards.length}
+                  </span>
                 </div>
-              )}
-              {blitzWarning && <p role="status" className="text-xs text-amber-200">{blitzWarning}</p>}
-            </div>
+
+                <div className="p-6 bg-gradient-to-br from-slate-900 to-[#0F3D3E] text-white rounded-3xl shadow-xl space-y-5">
+                  <span className="inline-block text-xs font-bold uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-md text-teal-200">
+                    {blitzCards[blitzIdx]?.tag}
+                  </span>
+
+                  <p className="text-lg font-bold leading-relaxed">
+                    &ldquo;{blitzCards[blitzIdx]?.statement}&rdquo;
+                  </p>
+
+                  {!blitzResult ? (
+                    <div className="grid grid-cols-2 gap-3 pt-2">
+                      <button
+                        onClick={() => handleBlitzAnswer(true)}
+                        disabled={blitzSubmitting}
+                        className="py-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-2xl text-sm active:scale-95 transition-all"
+                      >
+                        ✅ FACT
+                      </button>
+                      <button
+                        onClick={() => handleBlitzAnswer(false)}
+                        disabled={blitzSubmitting}
+                        className="py-3.5 bg-rose-500 hover:bg-rose-400 text-white font-black rounded-2xl text-sm active:scale-95 transition-all"
+                      >
+                        🧢 CAP
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      className={`p-4 rounded-2xl border space-y-3 ${
+                        blitzResult.correct
+                          ? 'bg-emerald-500/20 border-emerald-400/50'
+                          : 'bg-rose-500/20 border-rose-400/50'
+                      }`}
+                    >
+                      <p className="text-sm font-bold">{blitzResult.msg}</p>
+                      <button
+                        onClick={nextBlitzCard}
+                        className="w-full py-2.5 bg-white text-slate-900 font-extrabold text-xs rounded-xl"
+                      >
+                        {playedIds.length >= blitzCards.length
+                          ? "Finish Today's Blitz →"
+                          : 'Next Card →'}
+                      </button>
+                    </div>
+                  )}
+                  {blitzWarning && <p role="status" className="text-xs text-amber-200">{blitzWarning}</p>}
+                </div>
+              </>
+            )}
           </div>
         )}
 
