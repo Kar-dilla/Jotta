@@ -1,0 +1,357 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum AcademicLevel {
+  L100
+  L200
+  L300
+  L400
+}
+
+enum UserRole {
+  STUDENT
+  ADMIN
+}
+
+enum PlanType {
+  MONTHLY
+  SEMESTER
+  STUDY_GROUP
+}
+
+enum PaymentStatus {
+  PENDING
+  AWAITING
+  CLAIMED
+  PAID
+  REJECTED
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  PAYSTACK
+  MONNIFY
+  OPAY
+}
+
+enum SubjectType {
+  THEORY
+  MATHS
+  CODING
+  LANGUAGE
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ActionTag {
+  COACH
+  SIMPLIFY
+}
+
+enum ReportReason {
+  WRONG_FACT
+  TYPO
+  CONFUSING
+  WRONG_QUIZ
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  FIXED
+  REJECTED
+}
+
+model School {
+  id        String    @id @default(uuid())
+  shortName String    @unique
+  fullName  String
+  points    Int       @default(0)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  profiles  Profile[]
+  courses   Course[]
+}
+
+model User {
+  id             String          @id @default(uuid())
+  email          String          @unique
+  role           UserRole        @default(STUDENT)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  profile        Profile?
+  access         Access?
+  quizScores     QuizScore[]
+  yardMessages   YardMessage[]
+  mistakeReports MistakeReport[]
+  dailyUsage     DailyUsage[]
+  referralsMade  Referral[]      @relation("Inviter")
+  referredBy     Referral?       @relation("InvitedFriend")
+  payments       Payment[]
+}
+
+model Profile {
+  id                   String        @id @default(uuid())
+  userId               String        @unique
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolId             String
+  school               School        @relation(fields: [schoolId], references: [id])
+  department           String        @default("Public Health")
+  level                AcademicLevel @default(L100)
+  nickname             String
+  nicknameLower        String        @unique
+  isFoundingMember     Boolean       @default(false)
+  streakDays           Int           @default(0)
+  carryoverShield      Int           @default(20)
+  totalPoints          Int           @default(0)
+  lastActiveDayKey     String?
+  lastNicknameChangeAt DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+}
+
+model Access {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  until     DateTime
+  plan      PlanType
+  deviceId  String?
+  movesUsed Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AccessCode {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  days        Int       @default(30)
+  used        Boolean   @default(false)
+  usedBy      String?
+  usedAt      DateTime?
+  isGroupCode Boolean   @default(false)
+  paymentRef  String?
+  createdAt   DateTime  @default(now())
+}
+
+model Payment {
+  id              String        @id @default(uuid())
+  reference       String        @unique
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  email           String
+  plan            PlanType
+  seats           Int           @default(1)
+  amountKobo      Int
+  status          PaymentStatus @default(AWAITING)
+  method          PaymentMethod @default(BANK_TRANSFER)
+  senderName      String?
+  proofExpiresAt  DateTime?
+  claimedAt       DateTime?
+  approvedAt      DateTime?
+  approvedBy      String?
+  rejectionReason String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model FoundingOfferSeat {
+  id         String   @id @default(uuid())
+  userId     String   @unique
+  paymentRef String   @unique
+  reservedAt DateTime @default(now())
+  expiresAt  DateTime
+  confirmed  Boolean  @default(false)
+}
+
+model Referral {
+  id              String   @id @default(uuid())
+  inviterId       String
+  inviter         User     @relation("Inviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  friendId        String   @unique
+  friend          User     @relation("InvitedFriend", fields: [friendId], references: [id], onDelete: Cascade)
+  friendPaidFirst Boolean  @default(false)
+  bonusGranted    Boolean  @default(false)
+  revoked         Boolean  @default(false)
+  createdAt       DateTime @default(now())
+}
+
+model Course {
+  id                  String        @id @default(uuid())
+  code                String        @unique
+  title               String
+  description         String        @default("")
+  level               AcademicLevel @default(L100)
+  subjectType         SubjectType   @default(THEORY)
+  isNational          Boolean       @default(true)
+  schoolId            String?
+  school              School?       @relation(fields: [schoolId], references: [id])
+  specialInstructions String?
+  topics              Topic[]
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+}
+
+model Topic {
+  id             String          @id @default(uuid())
+  courseId       String
+  course         Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  chapter        String
+  title          String
+  order          Int             @default(0)
+  content        String
+  gistSummary    String?
+  researchNotes  String?
+  sources        Json            @default("[]")
+  sizeBytes      Int             @default(0)
+  status         ContentStatus   @default(DRAFT)
+  isFreePreview  Boolean         @default(false)
+  verifiedBy     String?
+  verifiedAt     DateTime?
+  version        Int             @default(1)
+  versions       TopicVersion[]
+  quizScores     QuizScore[]
+  yardMessages   YardMessage[]
+  mistakeReports MistakeReport[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model TopicVersion {
+  id        String   @id @default(uuid())
+  topicId   String
+  topic     Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  version   Int
+  content   String
+  changedBy String
+  createdAt DateTime @default(now())
+
+  @@unique([topicId, version])
+}
+
+model QuizScore {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topicId    String
+  topic      Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  lastScore  Int
+  totalScore Int
+  totalItems Int
+  tries      Int      @default(1)
+  updatedAt  DateTime @updatedAt
+
+  @@id([userId, topicId])
+}
+
+model YardMessage {
+  id          String   @id @default(uuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  topicId     String?
+  topic       Topic?   @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  schoolShort String
+  level       String   @default("100L")
+  nickname    String
+  isFounding  Boolean  @default(false)
+  content     String
+  isDeleted   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model CampusPoll {
+  id          String     @id @default(uuid())
+  jottaDayKey String     @unique
+  question    String
+  options     Json
+  votes       PollVote[]
+  createdAt   DateTime   @default(now())
+}
+
+model PollVote {
+  id          String     @id @default(uuid())
+  pollId      String
+  poll        CampusPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  voterKey    String
+  optionIndex Int
+  createdAt   DateTime   @default(now())
+
+  @@unique([pollId, voterKey])
+}
+
+model BlitzCard {
+  id        String   @id @default(uuid())
+  tag       String
+  statement String
+  isFact    Boolean
+  rightMsg  String
+  wrongMsg  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model CoachCache {
+  questionHash String   @id
+  question     String
+  answer       String
+  createdAt    DateTime @default(now())
+}
+
+model SimplifyCache {
+  pageTextHash String   @id
+  explanation  String
+  createdAt    DateTime @default(now())
+}
+
+model DailyUsage {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jottaDayKey String
+  actionTag   ActionTag
+  count       Int       @default(0)
+
+  @@unique([userId, jottaDayKey, actionTag])
+}
+
+model MistakeReport {
+  id         String       @id @default(uuid())
+  topicId    String
+  topic      Topic        @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  pageIndex  Int
+  reason     ReportReason
+  note       String?
+  reportedBy String
+  user       User         @relation(fields: [reportedBy], references: [id], onDelete: Cascade)
+  status     ReportStatus @default(PENDING)
+  createdAt  DateTime     @default(now())
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AdminAllowlist {
+  email   String   @id
+  addedAt DateTime @default(now())
+}
+
+model AdminLog {
+  id         String   @id @default(uuid())
+  adminEmail String
+  action     String
+  targetId   String?
+  details    Json?
+  createdAt  DateTime @default(now())
+}

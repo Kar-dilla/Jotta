@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Sparkles,
@@ -91,11 +91,65 @@ interface Course {
   code: string;
   title: string;
   description: string;
-  level: '100' | '200';
+  level: string;
   scope: string;
   meta: string;
   isFree: boolean;
 }
+
+interface BlitzCard {
+  id: string;
+  tag: string;
+  statement: string;
+  isFact: boolean;
+  rightMsg: string;
+  wrongMsg: string;
+}
+
+interface PollOption {
+  label: string;
+  votes: number;
+}
+
+interface PollData {
+  id: string;
+  question: string;
+  options: PollOption[];
+}
+
+interface BootstrapData {
+  schools: Array<{ id: string; shortName: string; fullName: string; points: number }>;
+  courses: Array<{
+    code: string;
+    title: string;
+    description: string;
+    level: string;
+    isNational: boolean;
+    topics: Array<{ isFreePreview: boolean }>;
+  }>;
+  messages: Array<{
+    id: string;
+    nickname: string;
+    schoolShort: string;
+    level: string;
+    isFounding: boolean;
+    content: string;
+    createdAt: string;
+  }>;
+  blitzCards: BlitzCard[];
+  poll: { id: string; question: string; options: PollOption[] } | null;
+  foundingSeatsLeft: number;
+}
+
+const DEFAULT_POLL: PollData = {
+  id: '',
+  question: 'Be honest: Have you opened any lecture note this week?',
+  options: [
+    { label: 'No, vibes & prayers only 😂', votes: 68 },
+    { label: 'Small small, 1 topic a day', votes: 24 },
+    { label: 'I don finish the syllabus 📚', votes: 8 },
+  ],
+};
 
 const COURSES: Course[] = [
   {
@@ -178,11 +232,19 @@ const INITIAL_MESSAGES: ChatMessage[] = [
   },
 ];
 
+const INITIAL_BLITZ_CARDS: BlitzCard[] = BLITZ_CARDS.map((card) => ({
+  ...card,
+  id: String(card.id),
+}));
+
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<TabView>('home');
   const [selectedSchool, setSelectedSchool] = useState<School>(SCHOOLS[0]);
+  const [schools, setSchools] = useState<School[]>(SCHOOLS);
   const [showSchoolModal, setShowSchoolModal] = useState(false);
   const [showCoachModal, setShowCoachModal] = useState(false);
+  const [bootstrapWarning, setBootstrapWarning] = useState('');
+  const [foundingSeatsLeft, setFoundingSeatsLeft] = useState(37);
 
   // Gamification state
   const [shieldPercent, setShieldPercent] = useState(34);
@@ -191,24 +253,27 @@ export default function HomePage() {
 
   // Campus Poll state
   const [pollChoice, setPollChoice] = useState<number | null>(null);
-  const pollOptions = [
-    { label: 'No, vibes & prayers only 😂', baseVotes: 68 },
-    { label: 'Small small, 1 topic a day', baseVotes: 24 },
-    { label: 'I don finish the syllabus 📚', baseVotes: 8 },
-  ];
+  const [poll, setPoll] = useState<PollData>(DEFAULT_POLL);
+  const [pollWarning, setPollWarning] = useState('');
+  const [pollSubmitting, setPollSubmitting] = useState(false);
 
   // Blitz Game state
   const [blitzIdx, setBlitzIdx] = useState(0);
   const [blitzResult, setBlitzResult] = useState<{ correct: boolean; msg: string } | null>(null);
+  const [blitzCards, setBlitzCards] = useState<BlitzCard[]>(INITIAL_BLITZ_CARDS);
+  const [blitzWarning, setBlitzWarning] = useState('');
+  const [blitzSubmitting, setBlitzSubmitting] = useState(false);
 
   // Campus Yard Chat state
   const [yardFilter, setYardFilter] = useState<'all' | 'myschool'>('all');
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [chatInput, setChatInput] = useState('');
   const [chatWarning, setChatWarning] = useState('');
+  const [chatSubmitting, setChatSubmitting] = useState(false);
   const [freeMsgsLeft, setFreeMsgsLeft] = useState(3);
 
   // Courses state
+  const [courses, setCourses] = useState<Course[]>(COURSES);
   const [level, setLevel] = useState<'100' | '200'>('100');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -216,33 +281,169 @@ export default function HomePage() {
   const [coachText, setCoachText] = useState('');
   const [coachAnswer, setCoachAnswer] = useState('');
 
-  const handleVotePoll = (idx: number) => {
-    if (pollChoice === null) {
-      setShieldPercent((p) => Math.min(100, p + 6));
-      setUserPoints((pts) => pts + 5);
+  useEffect(() => {
+    let active = true;
+
+    const loadBootstrap = async () => {
+      try {
+        const response = await fetch('/api/bootstrap', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Bootstrap request failed (${response.status}).`);
+        const data = (await response.json()) as BootstrapData;
+        if (!active) return;
+
+        const nextSchools = data.schools.map((school, index) => ({
+          id: school.id,
+          short: school.shortName,
+          name: school.fullName,
+          points: school.points,
+          badgeColor: SCHOOLS[index % SCHOOLS.length].badgeColor,
+        }));
+        if (nextSchools.length > 0) {
+          setSchools(nextSchools);
+          setSelectedSchool((current) =>
+            nextSchools.find((school) => school.short === current.short) ?? nextSchools[0]
+          );
+        }
+
+        setCourses(
+          data.courses.map((course) => ({
+            code: course.code,
+            title: course.title,
+            description: course.description,
+            level: course.level.replace(/^L/, ''),
+            scope: course.isNational ? 'National Course' : 'All Schools',
+            meta: `${course.topics.length} Topics • Quizzes`,
+            isFree: course.topics.some((topic) => topic.isFreePreview),
+          }))
+        );
+        setMessages(
+          data.messages.map((message) => ({
+            id: message.id,
+            nickname: message.nickname,
+            school: message.schoolShort,
+            level: message.level,
+            isFounding: message.isFounding,
+            text: message.content,
+            time: 'Just now',
+            scope: message.schoolShort,
+          }))
+        );
+        if (data.blitzCards.length > 0) {
+          setBlitzCards(data.blitzCards);
+          setBlitzIdx(0);
+        }
+        setPoll(data.poll ?? DEFAULT_POLL);
+        setFoundingSeatsLeft(data.foundingSeatsLeft);
+        setBootstrapWarning('');
+      } catch (error) {
+        console.error('Could not load live app data:', error);
+        if (active) setBootstrapWarning('Live data could not load; showing the saved demo content.');
+      }
+    };
+
+    void loadBootstrap();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleVotePoll = async (idx: number) => {
+    if (pollSubmitting) return;
+    if (!poll.id) {
+      setPollWarning('The daily poll is not available yet.');
+      return;
     }
-    setPollChoice(idx);
+
+    setPollWarning('');
+    setPollSubmitting(true);
+    try {
+      const response = await fetch('/api/poll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pollId: poll.id, optionIndex: idx }),
+      });
+      const result = (await response.json()) as { votes?: number[]; error?: string };
+      if (!response.ok || !result.votes) throw new Error(result.error ?? 'Vote failed.');
+
+      setPoll((current) => ({
+        ...current,
+        options: current.options.map((option, index) => ({
+          ...option,
+          votes: result.votes?.[index] ?? option.votes,
+        })),
+      }));
+      if (pollChoice === null) {
+        setShieldPercent((p) => Math.min(100, p + 6));
+        setUserPoints((pts) => pts + 5);
+      }
+      setPollChoice(idx);
+    } catch (error) {
+      console.error('Could not submit poll vote:', error);
+      setPollWarning(error instanceof Error ? error.message : 'Vote failed.');
+    } finally {
+      setPollSubmitting(false);
+    }
   };
 
-  const handleBlitzAnswer = (pickedFact: boolean) => {
-    const card = BLITZ_CARDS[blitzIdx];
-    const isCorrect = pickedFact === card.isFact;
-    setBlitzResult({
-      correct: isCorrect,
-      msg: isCorrect ? card.rightMsg : card.wrongMsg,
-    });
-    if (isCorrect) {
-      setShieldPercent((p) => Math.min(100, p + 12));
-      setUserPoints((pts) => pts + 15);
+  const handleBlitzAnswer = async (pickedFact: boolean) => {
+    const card = blitzCards[blitzIdx];
+    if (!card || blitzSubmitting) return;
+
+    setBlitzWarning('');
+    setBlitzSubmitting(true);
+    try {
+      const response = await fetch('/api/blitz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cardId: card.id,
+          pickedFact,
+          schoolShort: selectedSchool.short,
+        }),
+      });
+      const result = (await response.json()) as {
+        correct?: boolean;
+        msg?: string;
+        pointsAwarded?: number;
+        error?: string;
+      };
+      if (!response.ok || typeof result.correct !== 'boolean' || typeof result.msg !== 'string') {
+        throw new Error(result.error ?? 'Could not submit your answer.');
+      }
+
+      const pointsAwarded = result.pointsAwarded ?? 0;
+      setBlitzResult({ correct: result.correct, msg: result.msg });
+      if (pointsAwarded > 0) {
+        setShieldPercent((p) => Math.min(100, p + 12));
+        setUserPoints((pts) => pts + pointsAwarded);
+        setSchools((current) =>
+          current.map((school) =>
+            school.short === selectedSchool.short
+              ? { ...school, points: school.points + pointsAwarded }
+              : school
+          )
+        );
+        setSelectedSchool((current) =>
+          current.short === selectedSchool.short
+            ? { ...current, points: current.points + pointsAwarded }
+            : current
+        );
+      }
+    } catch (error) {
+      console.error('Could not submit blitz answer:', error);
+      setBlitzWarning(error instanceof Error ? error.message : 'Could not submit your answer.');
+    } finally {
+      setBlitzSubmitting(false);
     }
   };
 
   const nextBlitzCard = () => {
     setBlitzResult(null);
-    setBlitzIdx((i) => (i + 1) % BLITZ_CARDS.length);
+    setBlitzWarning('');
+    setBlitzIdx((i) => (i + 1) % blitzCards.length);
   };
 
-  const handleSendChat = (e: React.FormEvent) => {
+  const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     setChatWarning('');
     const text = chatInput.trim();
@@ -259,20 +460,51 @@ export default function HomePage() {
       return;
     }
 
-    const newMsg: ChatMessage = {
-      id: Date.now().toString(),
-      nickname: 'you_fresh',
-      school: selectedSchool.short,
-      level: `${level}L`,
-      isFounding: false,
-      text,
-      time: 'Just now',
-      scope: selectedSchool.short,
-    };
+    setChatSubmitting(true);
+    try {
+      const response = await fetch('/api/yard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: text,
+          schoolShort: selectedSchool.short,
+          level: `${level}L`,
+          nickname: 'you_fresh',
+        }),
+      });
+      const result = (await response.json()) as {
+        message?: {
+          id: string;
+          nickname: string;
+          schoolShort: string;
+          level: string;
+          isFounding: boolean;
+          content: string;
+        };
+        error?: string;
+      };
+      if (!response.ok || !result.message) throw new Error(result.error ?? 'Could not send message.');
 
-    setMessages([newMsg, ...messages]);
-    setChatInput('');
-    setFreeMsgsLeft((c) => c - 1);
+      const saved = result.message;
+      const newMsg: ChatMessage = {
+        id: saved.id,
+        nickname: saved.nickname,
+        school: saved.schoolShort,
+        level: saved.level,
+        isFounding: saved.isFounding,
+        text: saved.content,
+        time: 'Just now',
+        scope: saved.schoolShort,
+      };
+      setMessages((current) => [newMsg, ...current]);
+      setChatInput('');
+      setFreeMsgsLeft((count) => count - 1);
+    } catch (error) {
+      console.error('Could not send yard message:', error);
+      setChatWarning(error instanceof Error ? error.message : 'Could not send message.');
+    } finally {
+      setChatSubmitting(false);
+    }
   };
 
   const getShieldStatus = () => {
@@ -284,10 +516,10 @@ export default function HomePage() {
   const shieldInfo = getShieldStatus();
   const visibleMessages = yardFilter === 'all' ? messages : messages.filter((m) => m.school === selectedSchool.short);
 
-  const sortedSchools = [...SCHOOLS].sort((a, b) => b.points - a.points);
+  const sortedSchools = [...schools].sort((a, b) => b.points - a.points);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredCourses = COURSES.filter(
+  const filteredCourses = courses.filter(
     (c) =>
       c.level === level &&
       (!normalizedQuery ||
@@ -332,6 +564,11 @@ export default function HomePage() {
 
       {/* MAIN CONTAINER */}
       <main className="w-full sm:max-w-md mx-auto px-4 pt-3.5 space-y-4">
+        {bootstrapWarning && (
+          <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            {bootstrapWarning}
+          </p>
+        )}
         {/* ================= HOME TAB ================= */}
         {activeTab === 'home' && (
           <>
@@ -478,19 +715,21 @@ export default function HomePage() {
                 <span className="text-xs text-slate-400">1-tap anonymous vote</span>
               </div>
               <p className="text-sm font-bold leading-snug">
-                Be honest: Have you opened any lecture note this week?
+                {poll.question}
               </p>
 
               <div className="space-y-2">
-                {pollOptions.map((opt, idx) => {
-                  const total = 100 + (pollChoice !== null ? 1 : 0);
-                  const pct = Math.round(((opt.baseVotes + (pollChoice === idx ? 1 : 0)) / total) * 100);
+                {poll.options.map((opt, idx) => {
+                  const total = poll.options.reduce((sum, option) => sum + option.votes, 0) || 1;
+                  const pct = Math.round((opt.votes / total) * 100);
                   const picked = pollChoice === idx;
 
                   return (
                     <button
                       key={idx}
                       onClick={() => handleVotePoll(idx)}
+                      disabled={pollSubmitting}
+                      aria-pressed={picked}
                       className={`w-full text-left px-3 py-3 rounded-xl border text-sm relative overflow-hidden transition-all ${
                         picked
                           ? 'border-teal-400 bg-white/15 font-bold'
@@ -511,6 +750,7 @@ export default function HomePage() {
                   );
                 })}
               </div>
+              {pollWarning && <p role="status" className="text-xs text-amber-200">{pollWarning}</p>}
             </div>
 
             {/* F. Founding Offer + Quick Courses Preview */}
@@ -523,7 +763,7 @@ export default function HomePage() {
                 onClick={() => setActiveTab('pass')}
                 className="px-3 py-1.5 bg-amber-500 text-slate-950 text-xs font-black rounded-lg shrink-0"
               >
-                37 / 100 left
+                {foundingSeatsLeft} / 100 left
               </button>
             </div>
           </>
@@ -576,9 +816,10 @@ export default function HomePage() {
                 <button
                   type="submit"
                   aria-label="Send message"
+                  disabled={chatSubmitting}
                   className="px-4 py-3 bg-[#167C78] text-white rounded-xl flex items-center justify-center"
                 >
-                  <Send className="w-4 h-4" />
+                  <Send className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
               {chatWarning && (
@@ -618,29 +859,31 @@ export default function HomePage() {
                 <p className="text-xs text-slate-500">Tap fast to earn points for {selectedSchool.short}</p>
               </div>
               <span className="text-xs font-bold text-[#167C78] bg-[#EFFAF8] px-2.5 py-1 rounded-lg">
-                Card {blitzIdx + 1} / {BLITZ_CARDS.length}
+                Card {blitzIdx + 1} / {blitzCards.length}
               </span>
             </div>
 
             <div className="p-6 bg-gradient-to-br from-slate-900 to-[#0F3D3E] text-white rounded-3xl shadow-xl space-y-5">
               <span className="inline-block text-xs font-bold uppercase tracking-wider bg-white/10 px-2.5 py-1 rounded-md text-teal-200">
-                {BLITZ_CARDS[blitzIdx].tag}
+                {blitzCards[blitzIdx].tag}
               </span>
 
               <p className="text-lg font-bold leading-relaxed">
-                &ldquo;{BLITZ_CARDS[blitzIdx].statement}&rdquo;
+                &ldquo;{blitzCards[blitzIdx].statement}&rdquo;
               </p>
 
               {!blitzResult ? (
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <button
                     onClick={() => handleBlitzAnswer(true)}
+                    disabled={blitzSubmitting}
                     className="py-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-2xl text-sm active:scale-95 transition-all"
                   >
                     ✅ FACT
                   </button>
                   <button
                     onClick={() => handleBlitzAnswer(false)}
+                    disabled={blitzSubmitting}
                     className="py-3.5 bg-rose-500 hover:bg-rose-400 text-white font-black rounded-2xl text-sm active:scale-95 transition-all"
                   >
                     🧢 CAP
@@ -663,6 +906,7 @@ export default function HomePage() {
                   </button>
                 </div>
               )}
+              {blitzWarning && <p role="status" className="text-xs text-amber-200">{blitzWarning}</p>}
             </div>
           </div>
         )}
@@ -770,7 +1014,7 @@ export default function HomePage() {
           <div className="space-y-3.5">
             <div className="p-5 bg-gradient-to-br from-slate-900 to-[#146361] text-white rounded-2xl shadow-lg">
               <span className="text-xs font-bold uppercase tracking-widest text-amber-300">
-                Founding Offer • 37 of 100 seats left
+                Founding Offer • {foundingSeatsLeft} of 100 seats left
               </span>
               <h2 className="text-xl font-extrabold mt-1 mb-1">Get Full Campus Access</h2>
               <p className="text-xs text-slate-300">
@@ -888,7 +1132,7 @@ export default function HomePage() {
             </div>
 
             <div className="space-y-2">
-              {SCHOOLS.map((sch) => (
+              {schools.map((sch) => (
                 <button
                   key={sch.id}
                   onClick={() => {
