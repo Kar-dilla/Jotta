@@ -1,9 +1,11 @@
 'use client';
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   BookOpen,
   Sparkles,
   Search,
+  Calculator,
   Flame,
   ChevronRight,
   Lock,
@@ -98,6 +100,7 @@ const BLITZ_CARDS = [
 ];
 
 interface Course {
+  id: string;
   code: string;
   title: string;
   description: string;
@@ -132,6 +135,7 @@ interface PollData {
 interface BootstrapData {
   schools: Array<{ id: string; shortName: string; fullName: string; points: number }>;
   courses: Array<{
+    id: string;
     code: string;
     title: string;
     description: string;
@@ -194,6 +198,7 @@ const DEFAULT_POLL: PollData = {
 
 const COURSES: Course[] = [
   {
+    id: '',
     code: 'PUH 101',
     title: 'Introduction to Public Health & Disease Surveillance',
     description: 'Includes 60-Second Gist cheat sheets & full textbook notes.',
@@ -204,6 +209,7 @@ const COURSES: Course[] = [
     topicCount: 8,
   },
   {
+    id: '',
     code: 'PUH 102',
     title: 'Environmental Health & Sanitation Systems',
     description: 'Water purification, waste disposal, and urban sanitation regulations.',
@@ -214,6 +220,7 @@ const COURSES: Course[] = [
     topicCount: 6,
   },
   {
+    id: '',
     code: 'GST 101',
     title: 'Use of English & Communication Skills',
     description: 'Required across all departments. Concord, tenses & essay tricks.',
@@ -224,6 +231,7 @@ const COURSES: Course[] = [
     topicCount: 12,
   },
   {
+    id: '',
     code: 'PUH 201',
     title: 'Principles of Epidemiology & Biostatistics',
     description: 'Incidence vs prevalence, study designs, and rates with worked examples.',
@@ -234,6 +242,7 @@ const COURSES: Course[] = [
     topicCount: 10,
   },
   {
+    id: '',
     code: 'PUH 202',
     title: 'Health Education & Community Health Promotion',
     description: 'Behaviour change models, campaign planning, and primary health care.',
@@ -475,6 +484,12 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'pass') {
+      setActiveTab('pass');
+    }
+  }, []);
+
+  useEffect(() => {
     if (!nextResetIso) return;
     const resetTimestamp = Date.parse(nextResetIso);
     if (!Number.isFinite(resetTimestamp)) return;
@@ -512,6 +527,7 @@ export default function HomePage() {
 
         setCourses(
           data.courses.map((course) => ({
+            id: course.id,
             code: course.code,
             title: course.title,
             description: course.description,
@@ -1379,6 +1395,13 @@ export default function HomePage() {
         {/* ================= COURSES TAB ================= */}
         {activeTab === 'courses' && (
           <div className="space-y-3.5">
+            <Link href="/cgpa" className="flex items-center justify-between gap-3 rounded-xl border border-[#262B36] bg-[#14161B] p-4 hover:border-[#00D6C9]/40">
+              <span>
+                <span className="block font-heading text-sm font-bold text-[#F5F5F7]">CGPA Calculator</span>
+                <span className="mt-1 block text-xs text-[#969BA7]">Plan your semester results and target GPA.</span>
+              </span>
+              <Calculator className="h-5 w-5 shrink-0 text-[#00D6C9]" strokeWidth={2} />
+            </Link>
             <div className="relative">
               <Search className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" strokeWidth={2} />
               <input
@@ -1423,9 +1446,10 @@ export default function HomePage() {
               )}
 
               {filteredCourses.map((course) => (
-                <div
+                <Link
+                  href={course.id ? `/courses/${course.id}` : '/'}
                   key={course.code}
-                  className={`p-4 bg-[#14161B] border border-[#262B36] rounded-2xl shadow-sm transition-colors ${
+                  className={`block p-4 bg-[#14161B] border border-[#262B36] rounded-2xl shadow-sm transition-colors ${
                     course.isFree ? 'hover:border-[#00D6C9]' : ''
                   }`}
                 >
@@ -1460,17 +1484,15 @@ export default function HomePage() {
                     <span className="text-[#969BA7]">
                       <span className="tabular-nums">{course.topicCount}</span> Topics • Quizzes
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => !course.isFree && setActiveTab('pass')}
+                    <span
                       className={`py-1 flex items-center gap-0.5 ${
                         course.isFree ? 'font-bold text-[#00D6C9]' : 'font-semibold text-[#6B7280]'
                       }`}
                     >
-                      {course.isFree ? 'Open Course' : 'Unlock with Pass'} <ChevronRight className="w-4 h-4" />
-                    </button>
+                      View Topics <ChevronRight className="w-4 h-4" />
+                    </span>
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           </div>
