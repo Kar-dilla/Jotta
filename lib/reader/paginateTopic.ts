@@ -7,6 +7,7 @@ export interface QuizItem {
 
 export interface ReaderPage {
   type: 'cover' | 'body' | 'quiz' | 'sources';
+  pageNumber: number;
   title: string;
   content?: string;
   quiz?: QuizItem[];
@@ -19,6 +20,7 @@ export interface ReaderPage {
 export interface TopicForReader {
   title: string;
   content: string;
+  gistSummary?: string | null;
   verifiedBy?: string | null;
   sources?: unknown;
 }
@@ -90,7 +92,7 @@ function sectionBlocks(value: string): string[] {
       if (lines[lineIndex + 1]?.trim() === '' && /^\s*[*-]\s+/.test(lines[lineIndex + 2] ?? '')) {
         lineIndex += 1;
       }
-      while (lineIndex + 1 < lines.length && /^\s*[*-]\s+/.test(lines[lineIndex + 1])) {
+      while (lineIndex + 1 < lines.length && /^\s*(?:[*-]|\d+\.)\s+/.test(lines[lineIndex + 1])) {
         lineIndex += 1;
         example.push(lines[lineIndex]);
       }
@@ -98,7 +100,25 @@ function sectionBlocks(value: string): string[] {
       continue;
     }
 
-    const isListItem = /^\s*(?:-\s+|\d+\.\s+)/.test(line);
+    if (/^\s*(?:key\s+(?:rule|takeaway)|rule|pattern|in\s+simple\s+words|in\s+a\s+nutshell|quick\s+fact|nb|note)\s*:/i.test(line)) {
+      flushList();
+      flushCurrent();
+      const callout = [line.trim()];
+      while (
+        lineIndex + 1 < lines.length &&
+        lines[lineIndex + 1].trim() !== '' &&
+        !/^(?:##|```|CHECK:|examples?\s*:|key\s+(?:rule|takeaway)|in\s+simple\s+words|quick\s+fact)/i.test(
+          lines[lineIndex + 1].trim()
+        )
+      ) {
+        lineIndex += 1;
+        callout.push(lines[lineIndex].trim());
+      }
+      blocks.push(callout.join(' '));
+      continue;
+    }
+
+    const isListItem = /^\s*(?:[-*]\s+|\d+\.\s+)/.test(line);
     if (isListItem) {
       flushCurrent();
       if (!list) list = [];
@@ -117,12 +137,16 @@ function sectionBlocks(value: string): string[] {
   if (fence) blocks.push(fence.join('\n'));
   flushList();
   flushCurrent();
+
   return blocks.flatMap((block) => {
     if (
       block.trimStart().startsWith('```') ||
-      /^\s*(?:-\s+|\d+\.\s+)/.test(block) ||
-      /^examples?\s*:/i.test(block)
-    ) return [block];
+      /^\s*(?:[-*]\s+|\d+\.\s+)/.test(block) ||
+      /^examples?\s*:/i.test(block) ||
+      /^(?:key\s+(?:rule|takeaway)|rule|pattern|in\s+simple\s+words|in\s+a\s+nutshell|quick\s+fact|nb|note)\s*:/i.test(block)
+    ) {
+      return [block];
+    }
     if (countWords(block) <= WORDS_PER_PAGE) return [block];
     return splitLongParagraph(block, WORDS_PER_PAGE);
   });
@@ -163,10 +187,26 @@ function cleanMarkdown(value: string): string {
     .trim();
 }
 
+export function extractTopicSubtitle(topic: TopicForReader): string {
+  if (topic.gistSummary?.trim()) {
+    const firstLine = topic.gistSummary
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[-*•]\s*/, '').trim())
+      .find(Boolean);
+    if (firstLine) {
+      return firstLine.length > 125 ? `${firstLine.slice(0, 122).trimEnd()}...` : firstLine;
+    }
+  }
+  const plain = cleanMarkdown(topic.content ?? '');
+  if (!plain) return 'Core concepts, exam takeaways, and practice questions.';
+  const firstSentence = plain.match(/^[^.!?]+[.!?]/)?.[0] ?? plain;
+  return firstSentence.length > 125 ? `${firstSentence.slice(0, 122).trimEnd()}...` : firstSentence;
+}
+
 export function paginateTopic(topic: TopicForReader): ReaderPage[] {
   const content = topic.content ?? '';
   const sections = content.split(/\r?\n(?=##\s)/);
-  const bodyPages: ReaderPage[] = [];
+  const bodyPages: Omit<ReaderPage, 'pageNumber'>[] = [];
   let quizItems: QuizItem[] = [];
   let sources: string[] = Array.isArray(topic.sources)
     ? topic.sources
@@ -194,9 +234,9 @@ export function paginateTopic(topic: TopicForReader): ReaderPage[] {
     if (SOURCES_SECTION.test(`## ${heading}`)) {
       if (!sources.length) {
         sources = body
-            .split(/\r?\n/)
-            .map((line) => line.replace(/^\s*[-*]\s*/, '').trim())
-            .filter((line) => /^https?:\/\//i.test(line));
+          .split(/\r?\n/)
+          .map((line) => line.replace(/^\s*[-*]\s*/, '').trim())
+          .filter((line) => /^https?:\/\//i.test(line));
       }
       continue;
     }
@@ -225,18 +265,27 @@ export function paginateTopic(topic: TopicForReader): ReaderPage[] {
   const sourcesPage = sources.length
     ? [{ type: 'sources' as const, title: 'Sources', sources }]
     : [];
+
   const followingPages = [...bodyPages, ...quizPage, ...sourcesPage];
   const readableText = cleanMarkdown(content);
   const readingMinutes = Math.max(1, Math.ceil(countWords(readableText) / 160));
   const totalPages = 1 + followingPages.length;
+
   return [
     {
       type: 'cover',
+      pageNumber: 1,
       title: topic.title,
+      content: extractTopicSubtitle(topic),
       readingMinutes,
       totalPages,
       verifiedBy: topic.verifiedBy,
     },
-    ...followingPages,
+    ...followingPages.map((page, index) => ({
+      ...page,
+      pageNumber: index + 2,
+      readingMinutes,
+      totalPages,
+    })),
   ];
-}
+ }
