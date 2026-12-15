@@ -331,7 +331,7 @@ export default function HomePage() {
       </header>
 
       {/* MAIN CONTAINER */}
-      <main className="max-w-md mx-auto px-3.5 pt-3.5 space-y-4">
+      <main className="w-full sm:max-w-md mx-auto px-4 pt-3.5 space-y-4">
         {/* ================= HOME TAB ================= */}
         {activeTab === 'home' && (
           <>
@@ -814,7 +814,8 @@ export default function HomePage() {
       </main>
 
       {/* 2. Sticky Native-Feel Mobile Bottom Navigation Bar */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 flex items-center justify-around max-w-md mx-auto">
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200">
+        <div className="w-full sm:max-w-md mx-auto px-2 py-1.5 flex items-center justify-around">
         <button
           onClick={() => setActiveTab('home')}
           className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-xl ${
@@ -865,6 +866,7 @@ export default function HomePage() {
           <Ticket className="w-5 h-5" />
           <span className="text-xs font-bold">Pass</span>
         </button>
+        </div>
       </nav>
 
       {/* 3. School Selection Modal (Multi-School Architecture) */}
