@@ -31,6 +31,11 @@ function countWords(value: string): number {
   return value.trim().split(/\s+/).filter(Boolean).length;
 }
 
+function countBlockWords(value: string): number {
+  if (/^```svg(?:\s|\n|$)/i.test(value.trimStart())) return 0;
+  return countWords(value);
+}
+
 function splitLongParagraph(value: string, wordLimit: number): string[] {
   const words = value.trim().split(/\s+/).filter(Boolean);
   const parts: string[] = [];
@@ -57,7 +62,8 @@ function sectionBlocks(value: string): string[] {
     list = null;
   };
 
-  for (const line of lines) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex];
     if (fence) {
       if (/^CHECK:/i.test(line.trim())) continue;
       fence.push(line);
@@ -76,6 +82,21 @@ function sectionBlocks(value: string): string[] {
     }
 
     if (/^CHECK:/i.test(line.trim())) continue;
+
+    if (/^\s*examples?\s*:/i.test(line)) {
+      flushList();
+      flushCurrent();
+      const example = [line.trim()];
+      if (lines[lineIndex + 1]?.trim() === '' && /^\s*[*-]\s+/.test(lines[lineIndex + 2] ?? '')) {
+        lineIndex += 1;
+      }
+      while (lineIndex + 1 < lines.length && /^\s*[*-]\s+/.test(lines[lineIndex + 1])) {
+        lineIndex += 1;
+        example.push(lines[lineIndex]);
+      }
+      blocks.push(example.join('\n'));
+      continue;
+    }
 
     const isListItem = /^\s*(?:-\s+|\d+\.\s+)/.test(line);
     if (isListItem) {
@@ -97,7 +118,11 @@ function sectionBlocks(value: string): string[] {
   flushList();
   flushCurrent();
   return blocks.flatMap((block) => {
-    if (block.startsWith('```') || /^\s*(?:-\s+|\d+\.\s+)/.test(block)) return [block];
+    if (
+      block.trimStart().startsWith('```') ||
+      /^\s*(?:-\s+|\d+\.\s+)/.test(block) ||
+      /^examples?\s*:/i.test(block)
+    ) return [block];
     if (countWords(block) <= WORDS_PER_PAGE) return [block];
     return splitLongParagraph(block, WORDS_PER_PAGE);
   });
@@ -180,7 +205,7 @@ export function paginateTopic(topic: TopicForReader): ReaderPage[] {
     let pageContent = '';
     let pageWords = 0;
     for (const block of blocks) {
-      const words = countWords(block);
+      const words = countBlockWords(block);
       if (pageContent && pageWords + words > WORDS_PER_PAGE) {
         bodyPages.push({ type: 'body', title: heading, content: pageContent.trim() });
         pageContent = '';

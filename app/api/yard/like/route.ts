@@ -41,7 +41,11 @@ export async function POST(req: Request) {
         if (!message) return null;
 
         const previousLikedBy = Array.isArray(message.likedBy)
-          ? message.likedBy.filter((value): value is string => typeof value === 'string')
+          ? Array.from(
+              new Set(
+                message.likedBy.filter((value): value is string => typeof value === 'string')
+              )
+            )
           : [];
         const hasLiked = previousLikedBy.includes(viewerKey);
         const likedBy = hasLiked

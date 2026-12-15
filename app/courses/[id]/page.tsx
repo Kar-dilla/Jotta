@@ -93,7 +93,7 @@ export default function CoursePage() {
   };
 
   if (selectedTopicId) {
-    return <main className="min-h-screen bg-[#090A0D] px-3 py-5 sm:px-6"><div className="mx-auto max-w-4xl"><BookReader topicId={selectedTopicId} onBack={() => setSelectedTopicId(null)} /></div></main>;
+    return <BookReader topicId={selectedTopicId} onBack={() => setSelectedTopicId(null)} />;
   }
 
   return (

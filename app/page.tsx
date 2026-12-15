@@ -316,10 +316,10 @@ function updateMessageTree(
 interface YardPostProps {
   message: ChatMessage;
   depth?: number;
+  poppedLikeId: string | null;
   expandedReplyIds: string[];
   replyDrafts: Record<string, string>;
   replySubmittingIds: string[];
-  likeSubmittingIds: string[];
   onLike: (messageId: string) => void;
   onToggleReply: (messageId: string) => void;
   onReplyDraftChange: (messageId: string, value: string) => void;
@@ -329,10 +329,10 @@ interface YardPostProps {
 function YardPost({
   message,
   depth = 0,
+  poppedLikeId,
   expandedReplyIds,
   replyDrafts,
   replySubmittingIds,
-  likeSubmittingIds,
   onLike,
   onToggleReply,
   onReplyDraftChange,
@@ -361,14 +361,19 @@ function YardPost({
         <button
           type="button"
           onClick={() => onLike(message.id)}
-          disabled={likeSubmittingIds.includes(message.id)}
           aria-label={message.hasLiked ? 'Unlike post' : 'Like post'}
           aria-pressed={message.hasLiked}
           className={`inline-flex items-center gap-1 text-xs tabular-nums ${
             message.hasLiked ? 'text-[#FF5364]' : 'text-[#969BA7] hover:text-[#FF5364]'
           }`}
         >
-          <Heart className="h-4 w-4" fill={message.hasLiked ? 'currentColor' : 'none'} strokeWidth={2} />
+          <Heart
+            className={`h-4 w-4 transition-transform duration-200 ${
+              poppedLikeId === message.id ? 'scale-125 text-rose-500 fill-rose-500' : ''
+            }`}
+            fill={message.hasLiked || poppedLikeId === message.id ? 'currentColor' : 'none'}
+            strokeWidth={2}
+          />
           {message.likes}
         </button>
         <button
@@ -390,10 +395,10 @@ function YardPost({
               key={reply.id}
               message={reply}
               depth={depth + 1}
+              poppedLikeId={poppedLikeId}
               expandedReplyIds={expandedReplyIds}
               replyDrafts={replyDrafts}
               replySubmittingIds={replySubmittingIds}
-              likeSubmittingIds={likeSubmittingIds}
               onLike={onLike}
               onToggleReply={onToggleReply}
               onReplyDraftChange={onReplyDraftChange}
@@ -466,7 +471,7 @@ export default function HomePage() {
   const [expandedReplyIds, setExpandedReplyIds] = useState<string[]>([]);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replySubmittingIds, setReplySubmittingIds] = useState<string[]>([]);
-  const [likeSubmittingIds, setLikeSubmittingIds] = useState<string[]>([]);
+  const [poppedLikeId, setPoppedLikeId] = useState<string | null>(null);
   const [freeMsgsLeft, setFreeMsgsLeft] = useState(3);
 
   // Courses state
@@ -533,7 +538,7 @@ export default function HomePage() {
             description: course.description,
             level: course.level.replace(/^L/, ''),
             scope: course.isNational ? 'National Course' : 'All Schools',
-            meta: `${course.topicCount} Topics • Quizzes`,
+            meta: `${course.topicCount} ${course.topicCount === 1 ? 'Topic' : 'Topics'} • Quizzes`,
             isFree: course.topics.some((topic) => topic.isFreePreview),
             topicCount: course.topicCount,
           }))
@@ -829,30 +834,60 @@ export default function HomePage() {
   };
 
   const toggleMessageLike = async (messageId: string) => {
-    if (likeSubmittingIds.includes(messageId)) return;
-    setLikeSubmittingIds((current) => [...current, messageId]);
+    const findMessage = (items: ChatMessage[]): ChatMessage | undefined => {
+      for (const message of items) {
+        if (message.id === messageId) return message;
+        const nested = findMessage(message.replies);
+        if (nested) return nested;
+      }
+      return undefined;
+    };
+    const previousMessage = findMessage(messages);
+    if (!previousMessage) return;
+    const optimisticLikeState = !previousMessage.hasLiked;
+    setMessages((current) =>
+      updateMessageTree(current, messageId, (message) => ({
+        ...message,
+        hasLiked: optimisticLikeState,
+        likes: Math.max(0, message.likes + (optimisticLikeState ? 1 : -1)),
+      }))
+    );
+    setPoppedLikeId(messageId);
+    window.setTimeout(() => {
+      setPoppedLikeId((current) => current === messageId ? null : current);
+    }, 250);
     try {
       const response = await fetch('/api/yard/like', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messageId }),
       });
+      if (!response.ok) {
+        setMessages((current) =>
+          updateMessageTree(current, messageId, (message) => ({
+            ...message,
+            likes: previousMessage.likes,
+            hasLiked: previousMessage.hasLiked,
+          }))
+        );
+        const result = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(result?.error ?? 'Could not update like.');
+      }
       const result = (await response.json()) as { likes?: number; hasLiked?: boolean; error?: string };
-      if (!response.ok || typeof result.likes !== 'number' || typeof result.hasLiked !== 'boolean') {
+      if (typeof result.likes !== 'number' || typeof result.hasLiked !== 'boolean') {
         throw new Error(result.error ?? 'Could not update like.');
       }
+      const { likes, hasLiked } = result;
       setMessages((current) =>
         updateMessageTree(current, messageId, (message) => ({
           ...message,
-          likes: result.likes as number,
-          hasLiked: result.hasLiked as boolean,
+          likes,
+          hasLiked,
         }))
       );
     } catch (error) {
       console.error('Could not update yard like:', error);
       setChatWarning(error instanceof Error ? error.message : 'Could not update like.');
-    } finally {
-      setLikeSubmittingIds((current) => current.filter((id) => id !== messageId));
     }
   };
 
@@ -1084,12 +1119,16 @@ export default function HomePage() {
 
               <div className="space-y-2">
                 {trendingMessage ? (
+                          <div className="relative">
+                            <div className="mb-1 flex justify-end">
+                              <span className="rounded-full bg-[#B6FF55]/15 px-2.5 py-1 text-[10px] font-extrabold tracking-widest text-[#B6FF55]">TRENDING</span>
+                            </div>
                   <YardPost
                     message={trendingMessage}
+                    poppedLikeId={poppedLikeId}
                     expandedReplyIds={expandedReplyIds}
                     replyDrafts={replyDrafts}
                     replySubmittingIds={replySubmittingIds}
-                    likeSubmittingIds={likeSubmittingIds}
                     onLike={toggleMessageLike}
                     onToggleReply={toggleReplyThread}
                     onReplyDraftChange={(messageId, value) =>
@@ -1097,6 +1136,7 @@ export default function HomePage() {
                     }
                     onReplySubmit={handleSendChat}
                   />
+                  </div>
                 ) : (
                   <p className="text-xs text-[#969BA7]">No campus posts yet.</p>
                 )}
@@ -1241,10 +1281,10 @@ export default function HomePage() {
                 <YardPost
                   key={message.id}
                   message={message}
+                  poppedLikeId={poppedLikeId}
                   expandedReplyIds={expandedReplyIds}
                   replyDrafts={replyDrafts}
                   replySubmittingIds={replySubmittingIds}
-                  likeSubmittingIds={likeSubmittingIds}
                   onLike={toggleMessageLike}
                   onToggleReply={toggleReplyThread}
                   onReplyDraftChange={(messageId, value) =>
@@ -1482,7 +1522,7 @@ export default function HomePage() {
                   <p className="text-sm text-[#969BA7] mb-3 leading-relaxed">{course.description}</p>
                   <div className="flex items-center justify-between text-sm pt-2.5 border-t border-[#262B36]">
                     <span className="text-[#969BA7]">
-                      <span className="tabular-nums">{course.topicCount}</span> Topics • Quizzes
+                      <span className="tabular-nums">{course.topicCount}</span> {course.topicCount === 1 ? 'Topic' : 'Topics'} • Quizzes
                     </span>
                     <span
                       className={`py-1 flex items-center gap-0.5 ${
